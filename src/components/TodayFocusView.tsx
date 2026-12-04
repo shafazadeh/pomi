@@ -734,6 +734,44 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
               </div>
             )}
 
+            {/* Quick-pick from this week's budget */}
+            {activeItems.some((it) => (currentBudget[it.id] || 0) > 0) && (
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-[var(--pomi-text-secondary)]">
+                  برداشت سریع از بودجه این هفته:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {activeItems
+                    .filter((it) => (currentBudget[it.id] || 0) > 0)
+                    .map((it) => {
+                      const budget = currentBudget[it.id] || 0;
+                      const used = weeklyItemUsage.get(it.id)?.planned ?? 0;
+                      const remaining = budget - used;
+                      const grp = groupMap.get(it.groupId);
+                      return (
+                        <button
+                          key={it.id}
+                          type="button"
+                          onClick={() => handleAddBlockForItem(it.id, blockTitleInput)}
+                          className="pomi-btn-secondary inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium"
+                          title={`افزودن یک بلوک ۲۵ دقیقه‌ای از «${it.name}» به امروز`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-[4px] shrink-0"
+                            style={{ backgroundColor: grp?.color ?? '#FF6347' }}
+                          />
+                          <span className="font-semibold text-[var(--pomi-text)]">{it.name}</span>
+                          <span className="text-[11px] text-[var(--pomi-text-secondary)] tabular-nums">
+                            ({remaining > 0 ? `${toPersianDigits(remaining)} مانده` : `${toPersianDigits(used)}/${toPersianDigits(budget)}`})
+                          </span>
+                          <Plus className="w-3.5 h-3.5 text-[var(--pomi-primary)]" />
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
             {/* Activity Cards or Friendly Empty State */}
             {activityCards.length === 0 ? (
               <div className="py-8 px-4 text-center flex flex-col items-center">

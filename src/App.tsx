@@ -193,13 +193,14 @@ export default function App() {
     };
   }, [dailyRecords, selectedDate]);
 
-  // Persist daily draft edits with lightweight debounce
-  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Persist daily draft edits per date with lightweight debounce
+  const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const handleUpdateDailyRecord = useCallback((updated: DailyRecord) => {
     setDailyRecords((prev) => ({ ...prev, [updated.date]: updated }));
-    if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
-    draftSaveTimerRef.current = setTimeout(() => {
+    const prevTimer = draftSaveTimersRef.current[updated.date];
+    if (prevTimer) clearTimeout(prevTimer);
+    draftSaveTimersRef.current[updated.date] = setTimeout(() => {
       void fetch(`/api/days/${encodeURIComponent(updated.date)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -966,13 +967,19 @@ export default function App() {
               <WeeklyBudgetView
                 selectedWeekId={selectedWeekId}
                 currentWeekId={todayInfo.weekId}
+                todayDate={todayInfo.isoJalali}
                 onSelectWeekId={setSelectedWeekId}
                 groups={groups}
                 categories={categories}
                 onSaveTaxonomy={handleSaveTaxonomy}
                 weeklyBudgets={weeklyBudgets}
                 dailyRecords={dailyRecords}
+                onUpdateDailyRecord={handleUpdateDailyRecord}
                 onSaveWeeklyBudget={handleSaveWeeklyBudget}
+                onOpenDay={(date) => {
+                  handleSelectDate(date);
+                  setActiveTab('today');
+                }}
               />
             )}
 

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  ArrowUpLeft,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -18,11 +20,13 @@ import {
 import type {
   Category,
   CategoryGroup,
+  DailyBlock,
   DailyRecord,
   WeeklyBudget,
 } from '../types/pomodoro.ts';
 import {
   formatMinutesFa,
+  getJalaliInfoFromIso,
   getJalaliWeekDays,
   getWeekRangeLabelFa,
   shiftJalaliIso,
@@ -42,29 +46,35 @@ const PRESET_COLORS = [
 interface WeeklyBudgetViewProps {
   selectedWeekId: string;
   currentWeekId: string;
+  todayDate: string;
   onSelectWeekId: (weekId: string) => void;
   groups: CategoryGroup[];
   categories: Category[];
   onSaveTaxonomy: (groups: CategoryGroup[], categories: Category[]) => Promise<void>;
   weeklyBudgets: Record<string, WeeklyBudget>;
   dailyRecords: Record<string, DailyRecord>;
+  onUpdateDailyRecord: (record: DailyRecord) => void;
   onSaveWeeklyBudget: (
     weekId: string,
     allocations: Record<string, number>,
     note: string
   ) => Promise<void>;
+  onOpenDay: (date: string) => void;
 }
 
 export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
   selectedWeekId,
   currentWeekId,
+  todayDate,
   onSelectWeekId,
   groups,
   categories,
   onSaveTaxonomy,
   weeklyBudgets,
   dailyRecords,
+  onUpdateDailyRecord,
   onSaveWeeklyBudget,
+  onOpenDay,
 }) => {
   const savedBudget = weeklyBudgets[selectedWeekId];
   const [draftAllocations, setDraftAllocations] = useState<Record<string, number>>(
@@ -79,6 +89,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
     setDraftNote(weeklyBudgets[selectedWeekId]?.note ?? '');
   }
 
+  const [focusedDayDate, setFocusedDayDate] = useState<string>(() => todayDate);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupColor, setNewGroupColor] = useState(PRESET_COLORS[0]);
   const [newItemInputs, setNewItemInputs] = useState<Record<string, string>>({});
@@ -105,31 +116,103 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
     return categories.filter((c) => c.archived && activeGroupIds.has(c.groupId));
   }, [categories, activeGroups]);
   const groupMap = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
+  const itemMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const weeklyActuals = useMemo(() => {
-    const map = new Map<string, { planned: number; completed: number }>();
+  // Per-item weekly totals + per-day breakdown
+  const { weeklyActuals, dayItemCounts, dayTotals } = useMemo(() => {
+    const actuals = new Map<string, { planned: number; completed: number }>();
+    const perDayItem = new Map<string, { planned: number; completed: number; pending: number }>();
+    const perDayTotal = new Map<string, { planned: number; completed: number }>();
+
     for (const day of weekDays) {
       const rec = dailyRecords[day.isoJalali];
-      if (!rec) continue;
-      for (const blk of rec.blocks) {
-        const cur = map.get(blk.categoryId) ?? { planned: 0, completed: 0 };
-        cur.planned += 1;
-        if (blk.status === 'completed') cur.completed += 1;
-        map.set(blk.categoryId, cur);
+      const daySummary = { planned: 0, completed: 0 };
+      if (rec) {
+        for (const blk of rec.blocks) {
+          daySummary.planned += 1;
+          if (blk.status === 'completed') daySummary.completed += 1;
+
+          const itemCur = actuals.get(blk.categoryId) ?? { planned: 0, completed: 0 };
+          itemCur.planned += 1;
+          if (blk.status === 'completed') itemCur.completed += 1;
+          actuals.set(blk.categoryId, itemCur);
+
+          const key = `${day.isoJalali}::${blk.categoryId}`;
+          const cellCur = perDayItem.get(key) ?? { planned: 0, completed: 0, pending: 0 };
+          cellCur.planned += 1;
+          if (blk.status === 'completed') {
+            cellCur.completed += 1;
+          } else {
+            cellCur.pending += 1;
+          }
+          perDayItem.set(key, cellCur);
+        }
       }
+      perDayTotal.set(day.isoJalali, daySummary);
     }
-    return map;
+
+    return {
+      weeklyActuals: actuals,
+      dayItemCounts: perDayItem,
+      dayTotals: perDayTotal,
+    };
   }, [weekDays, dailyRecords]);
 
   const totalBudgetBlocks = activeItems.reduce(
     (sum, item) => sum + (draftAllocations[item.id] || 0),
     0
   );
-  const totalCompletedBlocks = activeItems.reduce(
-    (sum, item) => sum + (weeklyActuals.get(item.id)?.completed ?? 0),
+  const totalScheduledBlocks = weekDays.reduce(
+    (sum, day) => sum + (dayTotals.get(day.isoJalali)?.planned ?? 0),
+    0
+  );
+  const totalCompletedBlocks = weekDays.reduce(
+    (sum, day) => sum + (dayTotals.get(day.isoJalali)?.completed ?? 0),
     0
   );
   const totalRemainingBlocks = Math.max(0, totalBudgetBlocks - totalCompletedBlocks);
+
+  const getOrCreateDayRecord = (isoDate: string): DailyRecord => {
+    const existing = dailyRecords[isoDate];
+    if (existing) return existing;
+    const info = getJalaliInfoFromIso(isoDate);
+    return {
+      date: isoDate,
+      weekId: info.weekId,
+      gDate: info.gDate,
+      weekdayName: info.weekdayName,
+      blocks: [],
+      dailyNote: '',
+    };
+  };
+
+  const handleAddBlockToDay = (isoDate: string, itemId: string) => {
+    const rec = getOrCreateDayRecord(isoDate);
+    const newBlock: DailyBlock = {
+      id: `blk-${crypto.randomUUID().slice(0, 8)}`,
+      categoryId: itemId,
+      durationMinutes: 25,
+      status: 'pending',
+    };
+    onUpdateDailyRecord({
+      ...rec,
+      blocks: [...rec.blocks, newBlock],
+    });
+  };
+
+  const handleRemovePendingBlockFromDay = (isoDate: string, itemId: string) => {
+    const rec = dailyRecords[isoDate];
+    if (!rec) return;
+    const idxFromEnd = [...rec.blocks]
+      .reverse()
+      .findIndex((b) => b.categoryId === itemId && b.status === 'pending');
+    if (idxFromEnd === -1) return;
+    const targetIdx = rec.blocks.length - 1 - idxFromEnd;
+    onUpdateDailyRecord({
+      ...rec,
+      blocks: rec.blocks.filter((_, i) => i !== targetIdx),
+    });
+  };
 
   const handleSetAllocation = (itemId: string, value: number) => {
     const clamped = Math.max(0, Math.min(200, Math.floor(value) || 0));
@@ -232,7 +315,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Week Header & Planned vs Consumed Summary */}
+      {/* 1. Week Header & Summary Metrics */}
       <section className="pomi-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -246,10 +329,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
             </button>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-[var(--pomi-text)]">
-                بودجه هفتگی · {weekRangeLabel}
+                بودجه و برنامه هفته · {weekRangeLabel}
               </h2>
               <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5">
-                برنامه شنبه تا جمعه — مشخص کن این هفته چقدر می‌خوای روی هر موضوع وقت بذاری
+                بودجه کلی هر موضوع رو مشخص کن و بلوک‌های ۲۵ دقیقه‌ای رو روی روزهای شنبه تا جمعه بچین
               </p>
             </div>
             <button
@@ -279,7 +362,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                 className="pomi-btn-secondary min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
               >
                 <Copy className="w-3.5 h-3.5" />
-                <span>کپی هفته قبل</span>
+                <span>کپی بودجه هفته قبل</span>
               </button>
             )}
             <button
@@ -294,10 +377,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
           </div>
         </div>
 
-        {/* Clear Planned vs Consumed vs Remaining Overview */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-[var(--pomi-border)]">
+        {/* 4 Summary Tiles */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-[var(--pomi-border)]">
           <div className="rounded-[16px] bg-[var(--pomi-bg)] border border-[var(--pomi-border)] p-3.5">
-            <div className="text-xs text-[var(--pomi-text-secondary)]">زمان برنامه‌ریزی‌شده هفته</div>
+            <div className="text-xs text-[var(--pomi-text-secondary)]">بودجه هدف هفته</div>
             <div className="mt-1 text-lg font-bold text-[var(--pomi-text)] tabular-nums">
               {formatMinutesFa(totalBudgetBlocks * 25)}
             </div>
@@ -306,8 +389,18 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
             </div>
           </div>
 
+          <div className="rounded-[16px] bg-[var(--pomi-bg)] border border-[var(--pomi-border)] p-3.5">
+            <div className="text-xs text-[var(--pomi-text-secondary)]">چیده‌شده در ۷ روز</div>
+            <div className="mt-1 text-lg font-bold text-[var(--pomi-primary)] tabular-nums">
+              {formatMinutesFa(totalScheduledBlocks * 25)}
+            </div>
+            <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums">
+              {toPersianDigits(totalScheduledBlocks)} بلوک روی روزهای هفته
+            </div>
+          </div>
+
           <div className="rounded-[16px] bg-[var(--pomi-success-soft)]/60 border border-[var(--pomi-success)]/25 p-3.5">
-            <div className="text-xs text-[var(--pomi-success-text)]">زمان انجام‌شده تا الان</div>
+            <div className="text-xs text-[var(--pomi-success-text)]">انجام‌شده تا الان</div>
             <div className="mt-1 text-lg font-bold text-[var(--pomi-success-text)] tabular-nums">
               {formatMinutesFa(totalCompletedBlocks * 25)}
             </div>
@@ -317,18 +410,152 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
           </div>
 
           <div className="rounded-[16px] bg-[var(--pomi-bg)] border border-[var(--pomi-border)] p-3.5">
-            <div className="text-xs text-[var(--pomi-text-secondary)]">زمان باقی‌مانده از هدف</div>
-            <div className="mt-1 text-lg font-bold text-[var(--pomi-primary)] tabular-nums">
+            <div className="text-xs text-[var(--pomi-text-secondary)]">باقی‌مانده از هدف</div>
+            <div className="mt-1 text-lg font-bold text-[var(--pomi-text)] tabular-nums">
               {formatMinutesFa(totalRemainingBlocks * 25)}
             </div>
             <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums">
-              {toPersianDigits(totalRemainingBlocks)} بلوک باقی‌مانده
+              {toPersianDigits(totalRemainingBlocks)} بلوک تا پایان هفته
             </div>
           </div>
         </div>
       </section>
 
-      {/* Create New Main Category */}
+      {/* 2. 7-Day Week Overview Cards (شنبه تا جمعه) */}
+      <section className="pomi-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 text-[var(--pomi-primary)]" />
+            <h3 className="text-sm font-bold text-[var(--pomi-text)]">
+              برنامه روزهای هفته (شنبه تا جمعه)
+            </h3>
+          </div>
+          <span className="text-xs text-[var(--pomi-text-secondary)]">
+            روی هر روز کلیک کن تا ستونش هایلایت بشه، یا مستقیم وارد تایمر همون روز شو
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          {weekDays.map((day) => {
+            const isToday = day.isoJalali === todayDate;
+            const isFocused = day.isoJalali === focusedDayDate;
+            const rec = dailyRecords[day.isoJalali];
+            const summary = dayTotals.get(day.isoJalali) ?? { planned: 0, completed: 0 };
+
+            // Summarize items scheduled on this day
+            const itemCountsForDay = new Map<string, number>();
+            if (rec) {
+              for (const blk of rec.blocks) {
+                itemCountsForDay.set(
+                  blk.categoryId,
+                  (itemCountsForDay.get(blk.categoryId) ?? 0) + 1
+                );
+              }
+            }
+            const dayItems = Array.from(itemCountsForDay.entries());
+
+            return (
+              <div
+                key={day.isoJalali}
+                onClick={() => setFocusedDayDate(day.isoJalali)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setFocusedDayDate(day.isoJalali);
+                  }
+                }}
+                className={`rounded-[16px] border p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors min-h-[138px] ${
+                  isFocused
+                    ? 'border-[var(--pomi-primary)] bg-[var(--pomi-accent-surface)]/45'
+                    : 'border-[var(--pomi-border)] bg-[var(--pomi-bg)]/60 hover:bg-[var(--pomi-surface-muted)]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span
+                      className={`text-xs font-bold ${
+                        isToday || isFocused
+                          ? 'text-[var(--pomi-primary)]'
+                          : 'text-[var(--pomi-text)]'
+                      }`}
+                    >
+                      {day.weekdayName}
+                    </span>
+                    {isToday && (
+                      <span className="text-[10px] font-bold text-[var(--pomi-primary)]">
+                        امروز
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[var(--pomi-text-secondary)] tabular-nums mt-0.5">
+                    {day.shortFa}
+                  </div>
+
+                  {/* Scheduled items preview */}
+                  <div className="mt-2.5 space-y-1">
+                    {dayItems.length === 0 ? (
+                      <p className="text-[11px] text-[var(--pomi-text-muted)]">بدون برنامه</p>
+                    ) : (
+                      <>
+                        {dayItems.slice(0, 2).map(([catId, cnt]) => {
+                          const cat = itemMap.get(catId);
+                          const grp = cat ? groupMap.get(cat.groupId) : undefined;
+                          return (
+                            <div
+                              key={catId}
+                              className="flex items-center justify-between gap-1 text-[11px] text-[var(--pomi-text)]"
+                            >
+                              <div className="flex items-center gap-1 min-w-0">
+                                <span
+                                  className="w-2 h-2 rounded-[3px] shrink-0"
+                                  style={{ backgroundColor: grp?.color ?? '#FF6347' }}
+                                />
+                                <span className="truncate">{cat?.name ?? catId}</span>
+                              </div>
+                              <span className="font-bold tabular-nums shrink-0">
+                                ×{toPersianDigits(cnt)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {dayItems.length > 2 && (
+                          <div className="text-[10px] text-[var(--pomi-text-secondary)] tabular-nums">
+                            +{toPersianDigits(dayItems.length - 2)} مورد دیگر
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[var(--pomi-border)] flex items-center justify-between gap-1 text-[11px]">
+                  <span className="font-semibold text-[var(--pomi-text)] tabular-nums">
+                    {summary.planned > 0
+                      ? `${toPersianDigits(summary.planned)} بلوک (${formatMinutesFa(summary.planned * 25)})`
+                      : '۰ بلوک'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDay(day.isoJalali);
+                    }}
+                    title={`باز کردن ${day.weekdayName} در تمرکز امروز`}
+                    className="p-1 rounded-[8px] text-[var(--pomi-primary)] hover:bg-[var(--pomi-surface)] transition-colors"
+                    aria-label={`رفتن به تایمر ${day.weekdayName}`}
+                  >
+                    <ArrowUpLeft className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 3. Create New Main Category */}
       <section className="pomi-card p-5 sm:p-6">
         <div className="flex items-center gap-2 mb-3">
           <FolderPlus className="w-4 h-4 text-[var(--pomi-primary)]" />
@@ -389,7 +616,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
         </form>
       </section>
 
-      {/* Category Groups & Item Budgets */}
+      {/* 4. Category Groups & Day-by-Day Weekly Planning Matrix */}
       {activeGroups.length === 0 ? (
         <section className="pomi-card p-10 text-center flex flex-col items-center">
           <PomiMascot mood="empty" size={64} />
@@ -400,7 +627,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
           </p>
           <p className="text-xs text-[var(--pomi-text-secondary)] mt-1 max-w-md">
             {groups.length === 0
-              ? 'از کادر بالا اولین دسته‌بندی خودت رو بساز تا برای آیتم‌هاش بودجه هفتگی تعیین کنی.'
+              ? 'از کادر بالا اولین دسته‌بندی خودت رو بساز تا برای آیتم‌هاش بودجه هفتگی و برنامه روزهای هفته رو بچینی.'
               : 'می‌تونی از پایین صفحه دسته‌بندی‌های قبلی رو دوباره فعال کنی یا دسته جدید بسازی.'}
           </p>
         </section>
@@ -412,6 +639,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
               (s, item) => s + (draftAllocations[item.id] || 0),
               0
             );
+            const groupScheduledBlocks = groupItems.reduce(
+              (s, item) => s + (weeklyActuals.get(item.id)?.planned ?? 0),
+              0
+            );
             const groupCompletedBlocks = groupItems.reduce(
               (s, item) => s + (weeklyActuals.get(item.id)?.completed ?? 0),
               0
@@ -419,6 +650,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
 
             return (
               <section key={group.id} className="pomi-card overflow-hidden">
+                {/* Main Category Header */}
                 <div className="px-5 py-4 border-b border-[var(--pomi-border)] bg-[var(--pomi-bg)]/60 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <span
@@ -478,7 +710,11 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      انجام‌شده: <strong className="text-[var(--pomi-success-text)]">{toPersianDigits(groupCompletedBlocks)}</strong> بلوک
+                      چیده‌شده: <strong className="text-[var(--pomi-primary)]">{toPersianDigits(groupScheduledBlocks)}</strong>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      تکمیل‌شده: <strong className="text-[var(--pomi-success-text)]">{toPersianDigits(groupCompletedBlocks)}</strong>
                     </span>
                     <button
                       type="button"
@@ -500,24 +736,49 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                   </div>
                 </div>
 
+                {/* Day-by-Day Weekly Planning Matrix */}
                 <div className="overflow-x-auto">
-                  <table className="w-full text-right border-collapse">
+                  <table className="w-full text-right border-collapse min-w-[920px]">
                     <thead>
                       <tr className="border-b border-[var(--pomi-border)] text-xs font-semibold text-[var(--pomi-text-secondary)]">
-                        <th className="py-3 px-5">فعالیت / آیتم</th>
-                        <th className="py-3 px-4">بودجه هفته (بلوک ۲۵د)</th>
-                        <th className="py-3 px-4">زمان هدف</th>
-                        <th className="py-3 px-4">چیده‌شده</th>
-                        <th className="py-3 px-4">تکمیل‌شده</th>
-                        <th className="py-3 px-4">باقی‌مانده</th>
-                        <th className="py-3 px-4 text-left">عملیات</th>
+                        <th className="py-3 px-4 min-w-[170px]">فعالیت / آیتم</th>
+                        <th className="py-3 px-3 text-center whitespace-nowrap">بودجه هفته</th>
+                        {weekDays.map((day) => {
+                          const isFocused = day.isoJalali === focusedDayDate;
+                          const isToday = day.isoJalali === todayDate;
+                          return (
+                            <th
+                              key={day.isoJalali}
+                              className={`py-2.5 px-1.5 text-center whitespace-nowrap transition-colors ${
+                                isFocused ? 'bg-[var(--pomi-accent-surface)]/50' : ''
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onOpenDay(day.isoJalali)}
+                                title={`باز کردن ${day.weekdayName} در تایمر امروز`}
+                                className="inline-flex flex-col items-center hover:text-[var(--pomi-primary)] transition-colors"
+                              >
+                                <span className={isToday ? 'text-[var(--pomi-primary)] font-bold' : ''}>
+                                  {day.weekdayName}
+                                </span>
+                                <span className="text-[10px] font-normal text-[var(--pomi-text-muted)] tabular-nums">
+                                  {day.shortFa}
+                                </span>
+                              </button>
+                            </th>
+                          );
+                        })}
+                        <th className="py-3 px-3 text-center whitespace-nowrap">وضعیت تقسیم</th>
+                        <th className="py-3 px-3 text-left whitespace-nowrap">عملیات</th>
                       </tr>
                     </thead>
+
                     <tbody className="divide-y divide-[var(--pomi-border)] text-sm">
                       {groupItems.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={7}
+                            colSpan={11}
                             className="py-6 px-5 text-center text-xs text-[var(--pomi-text-muted)]"
                           >
                             هنوز آیتمی زیر «{group.name}» اضافه نشده. از کادر پایین یکی بساز.
@@ -530,25 +791,22 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                             planned: 0,
                             completed: 0,
                           };
-                          const remaining = budgetBlocks - usage.planned;
-                          const pct =
-                            budgetBlocks > 0
-                              ? Math.min(100, Math.round((usage.completed / budgetBlocks) * 100))
-                              : 0;
+                          const unscheduled = budgetBlocks - usage.planned;
 
                           return (
                             <tr
                               key={item.id}
-                              className="hover:bg-[var(--pomi-bg)]/50 transition-colors"
+                              className="hover:bg-[var(--pomi-bg)]/45 transition-colors"
                             >
-                              <td className="py-3.5 px-5">
+                              {/* Item Name */}
+                              <td className="py-3 px-4">
                                 {editingItemId === item.id ? (
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex items-center gap-1">
                                     <input
                                       type="text"
                                       value={editingItemName}
                                       onChange={(e) => setEditingItemName(e.target.value)}
-                                      className="px-2 py-1 text-xs pomi-input"
+                                      className="px-2 py-1 text-xs pomi-input w-28"
                                       autoFocus
                                     />
                                     <button
@@ -567,35 +825,42 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                                     </button>
                                   </div>
                                 ) : (
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-semibold text-[var(--pomi-text)]">
-                                      {item.name}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingItemId(item.id);
-                                        setEditingItemName(item.name);
-                                      }}
-                                      className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-text)]"
-                                      title="ویرایش نام"
-                                    >
-                                      <Edit3 className="w-3 h-3" />
-                                    </button>
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-semibold text-[var(--pomi-text)]">
+                                        {item.name}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingItemId(item.id);
+                                          setEditingItemName(item.name);
+                                        }}
+                                        className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-text)]"
+                                        title="ویرایش نام"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                    <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums">
+                                      هدف: {formatMinutesFa(budgetBlocks * 25)}
+                                    </div>
                                   </div>
                                 )}
                               </td>
-                              <td className="py-3.5 px-4">
-                                <div className="inline-flex items-center gap-1.5">
+
+                              {/* Weekly Budget Stepper */}
+                              <td className="py-3 px-3 text-center">
+                                <div className="inline-flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() =>
                                       handleSetAllocation(item.id, budgetBlocks - 1)
                                     }
-                                    className="pomi-btn-secondary w-8 h-8 inline-flex items-center justify-center"
-                                    aria-label="کاهش بودجه"
+                                    className="pomi-btn-secondary w-7 h-7 inline-flex items-center justify-center"
+                                    aria-label={`کاهش بودجه هفته ${item.name}`}
                                   >
-                                    <Minus className="w-3.5 h-3.5" />
+                                    <Minus className="w-3 h-3" />
                                   </button>
                                   <input
                                     type="number"
@@ -605,58 +870,116 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                                     onChange={(e) =>
                                       handleSetAllocation(item.id, Number(e.target.value))
                                     }
-                                    aria-label={`بودجه ${item.name}`}
-                                    className="w-16 text-center py-1.5 text-sm font-bold pomi-input tabular-nums"
+                                    aria-label={`بودجه هفته ${item.name}`}
+                                    className="w-12 text-center py-1 text-xs font-bold pomi-input tabular-nums"
                                   />
                                   <button
                                     type="button"
                                     onClick={() =>
                                       handleSetAllocation(item.id, budgetBlocks + 1)
                                     }
-                                    className="pomi-btn-secondary w-8 h-8 inline-flex items-center justify-center"
-                                    aria-label="افزایش بودجه"
+                                    className="pomi-btn-secondary w-7 h-7 inline-flex items-center justify-center"
+                                    aria-label={`افزایش بودجه هفته ${item.name}`}
                                   >
-                                    <Plus className="w-3.5 h-3.5" />
+                                    <Plus className="w-3 h-3" />
                                   </button>
                                 </div>
                               </td>
-                              <td className="py-3.5 px-4 text-xs text-[var(--pomi-text-secondary)] tabular-nums">
-                                {formatMinutesFa(budgetBlocks * 25)}
-                              </td>
-                              <td className="py-3.5 px-4 text-xs text-[var(--pomi-text)] tabular-nums">
-                                {toPersianDigits(usage.planned)} بلوک
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs font-bold text-[var(--pomi-text)] tabular-nums">
-                                    {toPersianDigits(usage.completed)}
-                                  </span>
-                                  <div className="w-16 h-1.5 rounded-full bg-[var(--pomi-surface-muted)] overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full transition-all"
-                                      style={{
-                                        width: `${pct}%`,
-                                        backgroundColor:
-                                          pct === 100 ? 'var(--pomi-success)' : group.color,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 text-xs tabular-nums">
+
+                              {/* 7 Day Cells: Saturday -> Friday */}
+                              {weekDays.map((day) => {
+                                const isFocused = day.isoJalali === focusedDayDate;
+                                const cell = dayItemCounts.get(`${day.isoJalali}::${item.id}`) ?? {
+                                  planned: 0,
+                                  completed: 0,
+                                  pending: 0,
+                                };
+
+                                return (
+                                  <td
+                                    key={day.isoJalali}
+                                    className={`py-2.5 px-1 text-center ${
+                                      isFocused ? 'bg-[var(--pomi-accent-surface)]/35' : ''
+                                    }`}
+                                  >
+                                    <div className="inline-flex items-center gap-0.5 rounded-[10px] border border-[var(--pomi-border)] bg-[var(--pomi-surface)] px-1 py-0.5">
+                                      <button
+                                        type="button"
+                                        disabled={cell.pending === 0}
+                                        onClick={() =>
+                                          handleRemovePendingBlockFromDay(day.isoJalali, item.id)
+                                        }
+                                        aria-label={`کم کردن از ${day.weekdayName} برای ${item.name}`}
+                                        className="w-6 h-6 inline-flex items-center justify-center rounded-[7px] text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-surface-muted)] disabled:opacity-25 transition-colors"
+                                      >
+                                        <Minus className="w-3 h-3" />
+                                      </button>
+                                      <span
+                                        className={`min-w-[18px] text-xs font-bold tabular-nums ${
+                                          cell.planned > 0
+                                            ? cell.completed === cell.planned
+                                              ? 'text-[var(--pomi-success-text)]'
+                                              : 'text-[var(--pomi-primary)]'
+                                            : 'text-[var(--pomi-text-muted)]'
+                                        }`}
+                                      >
+                                        {toPersianDigits(cell.planned)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleAddBlockToDay(day.isoJalali, item.id)
+                                        }
+                                        aria-label={`افزودن به ${day.weekdayName} برای ${item.name}`}
+                                        className="w-6 h-6 inline-flex items-center justify-center rounded-[7px] text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-accent-surface)] hover:text-[var(--pomi-primary)] transition-colors"
+                                      >
+                                        <Plus className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                    {cell.completed > 0 && (
+                                      <div className="text-[10px] text-[var(--pomi-success-text)] font-medium tabular-nums mt-0.5">
+                                        {toPersianDigits(cell.completed)} انجام‌شد
+                                      </div>
+                                    )}
+                                  </td>
+                                );
+                              })}
+
+                              {/* Distribution Status */}
+                              <td className="py-3 px-3 text-center text-xs tabular-nums whitespace-nowrap">
                                 {budgetBlocks === 0 ? (
-                                  <span className="text-[var(--pomi-text-muted)]">—</span>
-                                ) : remaining >= 0 ? (
-                                  <span className="text-[var(--pomi-text)]">
-                                    {toPersianDigits(remaining)} بلوک
+                                  <span className="text-[var(--pomi-text-secondary)]">
+                                    {usage.planned > 0
+                                      ? `${toPersianDigits(usage.planned)} چیده‌شده`
+                                      : 'آزاد'}
                                   </span>
+                                ) : unscheduled > 0 ? (
+                                  <div>
+                                    <div className="font-bold text-[var(--pomi-text)]">
+                                      {toPersianDigits(usage.planned)} از {toPersianDigits(budgetBlocks)}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--pomi-text-secondary)]">
+                                      {toPersianDigits(unscheduled)} مانده برای پخش
+                                    </div>
+                                  </div>
+                                ) : unscheduled === 0 ? (
+                                  <div className="font-bold text-[var(--pomi-success-text)]">
+                                    کامل ({toPersianDigits(usage.planned)}/{toPersianDigits(budgetBlocks)})
+                                  </div>
                                 ) : (
-                                  <span className="text-[var(--pomi-warning-text)] font-semibold">
-                                    {toPersianDigits(Math.abs(remaining))} مازاد
-                                  </span>
+                                  <div>
+                                    <div className="font-bold text-[var(--pomi-warning-text)]">
+                                      {toPersianDigits(usage.planned)} از {toPersianDigits(budgetBlocks)}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--pomi-warning-text)]">
+                                      {toPersianDigits(Math.abs(unscheduled))} مازاد
+                                    </div>
+                                  </div>
                                 )}
                               </td>
-                              <td className="py-3.5 px-4 text-left">
+
+                              {/* Row Actions */}
+                              <td className="py-3 px-3 text-left">
                                 <div className="inline-flex items-center justify-end gap-1">
                                   <button
                                     type="button"
@@ -681,6 +1004,35 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                         })
                       )}
                     </tbody>
+
+                    {/* Group Day Totals Footer */}
+                    {groupItems.length > 0 && (
+                      <tfoot>
+                        <tr className="border-t border-[var(--pomi-border)] bg-[var(--pomi-bg)]/40 text-[11px] font-semibold text-[var(--pomi-text-secondary)] tabular-nums">
+                          <td className="py-2.5 px-4">جمع {group.name}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            {toPersianDigits(groupBudgetBlocks)} بلوک
+                          </td>
+                          {weekDays.map((day) => {
+                            const sumDay = groupItems.reduce(
+                              (acc, item) =>
+                                acc +
+                                (dayItemCounts.get(`${day.isoJalali}::${item.id}`)?.planned ?? 0),
+                              0
+                            );
+                            return (
+                              <td key={day.isoJalali} className="py-2.5 px-1 text-center">
+                                {sumDay > 0 ? `${toPersianDigits(sumDay)}` : '—'}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2.5 px-3 text-center">
+                            {toPersianDigits(groupScheduledBlocks)} چیده‌شده
+                          </td>
+                          <td />
+                        </tr>
+                      </tfoot>
+                    )}
                   </table>
                 </div>
 
