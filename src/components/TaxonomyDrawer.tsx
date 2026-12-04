@@ -5,6 +5,7 @@ import {
   Check,
   Edit3,
   FolderPlus,
+  Loader2,
   Plus,
   Trash2,
   X,
@@ -45,6 +46,10 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
   const [editingItemName, setEditingItemName] = useState('');
   const [showArchived, setShowArchived] = useState(false);
 
+  const [addingGroup, setAddingGroup] = useState(false);
+  const [addingItemGroupId, setAddingItemGroupId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -64,76 +69,116 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
   const handleAddGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newGroupName.trim();
-    if (!trimmed) return;
-    const nextGroup: CategoryGroup = {
-      id: `grp-${crypto.randomUUID().slice(0, 8)}`,
-      name: trimmed,
-      color: newGroupColor,
-    };
-    await onSaveTaxonomy([...groups, nextGroup], categories);
-    setNewGroupName('');
-    setNewGroupColor(GROUP_PALETTE[(groups.length + 1) % GROUP_PALETTE.length]);
+    if (!trimmed || addingGroup) return;
+    setAddingGroup(true);
+    try {
+      const nextGroup: CategoryGroup = {
+        id: `grp-${crypto.randomUUID().slice(0, 8)}`,
+        name: trimmed,
+        color: newGroupColor,
+      };
+      await onSaveTaxonomy([...groups, nextGroup], categories);
+      setNewGroupName('');
+      setNewGroupColor(GROUP_PALETTE[(groups.length + 1) % GROUP_PALETTE.length]);
+    } finally {
+      setAddingGroup(false);
+    }
   };
 
   const handleAddItem = async (groupId: string, e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = (newItemInputs[groupId] || '').trim();
-    if (!trimmed) return;
-    const nextItem: Category = {
-      id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-      groupId,
-      name: trimmed,
-    };
-    await onSaveTaxonomy(groups, [...categories, nextItem]);
-    setNewItemInputs((prev) => ({ ...prev, [groupId]: '' }));
+    if (!trimmed || addingItemGroupId === groupId) return;
+    setAddingItemGroupId(groupId);
+    try {
+      const nextItem: Category = {
+        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+        groupId,
+        name: trimmed,
+      };
+      await onSaveTaxonomy(groups, [...categories, nextItem]);
+      setNewItemInputs((prev) => ({ ...prev, [groupId]: '' }));
+    } finally {
+      setAddingItemGroupId(null);
+    }
   };
 
   const handleRenameGroup = async (groupId: string) => {
     const trimmed = editingGroupName.trim();
     if (!trimmed) return;
-    await onSaveTaxonomy(
-      groups.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)),
-      categories
-    );
-    setEditingGroupId(null);
+    setBusyId(`rename-grp-${groupId}`);
+    try {
+      await onSaveTaxonomy(
+        groups.map((g) => (g.id === groupId ? { ...g, name: trimmed } : g)),
+        categories
+      );
+      setEditingGroupId(null);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleRenameItem = async (itemId: string) => {
     const trimmed = editingItemName.trim();
     if (!trimmed) return;
-    await onSaveTaxonomy(
-      groups,
-      categories.map((c) => (c.id === itemId ? { ...c, name: trimmed } : c))
-    );
-    setEditingItemId(null);
+    setBusyId(`rename-item-${itemId}`);
+    try {
+      await onSaveTaxonomy(
+        groups,
+        categories.map((c) => (c.id === itemId ? { ...c, name: trimmed } : c))
+      );
+      setEditingItemId(null);
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleToggleGroupArchived = async (groupId: string, archived: boolean) => {
-    await onSaveTaxonomy(
-      groups.map((g) => (g.id === groupId ? { ...g, archived } : g)),
-      categories
-    );
+    setBusyId(`arch-grp-${groupId}`);
+    try {
+      await onSaveTaxonomy(
+        groups.map((g) => (g.id === groupId ? { ...g, archived } : g)),
+        categories
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleToggleItemArchived = async (itemId: string, archived: boolean) => {
-    await onSaveTaxonomy(
-      groups,
-      categories.map((c) => (c.id === itemId ? { ...c, archived } : c))
-    );
+    setBusyId(`arch-item-${itemId}`);
+    try {
+      await onSaveTaxonomy(
+        groups,
+        categories.map((c) => (c.id === itemId ? { ...c, archived } : c))
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleDeleteGroup = async (groupId: string) => {
-    await onSaveTaxonomy(
-      groups.filter((g) => g.id !== groupId),
-      categories.filter((c) => c.groupId !== groupId)
-    );
+    setBusyId(`del-grp-${groupId}`);
+    try {
+      await onSaveTaxonomy(
+        groups.filter((g) => g.id !== groupId),
+        categories.filter((c) => c.groupId !== groupId)
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleDeleteItem = async (itemId: string) => {
-    await onSaveTaxonomy(
-      groups,
-      categories.filter((c) => c.id !== itemId)
-    );
+    setBusyId(`del-item-${itemId}`);
+    try {
+      await onSaveTaxonomy(
+        groups,
+        categories.filter((c) => c.id !== itemId)
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -189,10 +234,15 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
               />
               <button
                 type="submit"
-                className="pomi-btn-primary px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                disabled={addingGroup || !newGroupName.trim()}
+                className="pomi-btn-primary px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
               >
-                <FolderPlus className="w-4 h-4" />
-                <span>افزودن</span>
+                {addingGroup ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FolderPlus className="w-4 h-4" />
+                )}
+                <span>{addingGroup ? 'در حال ساخت...' : 'افزودن'}</span>
               </button>
             </div>
             <div className="flex items-center gap-2">
@@ -243,11 +293,16 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                             />
                             <button
                               type="button"
+                              disabled={busyId === `rename-grp-${group.id}`}
                               onClick={() => void handleRenameGroup(group.id)}
-                              className="p-1.5 text-[var(--pomi-success-text)]"
+                              className="p-1.5 text-[var(--pomi-success-text)] disabled:opacity-50"
                               title="ذخیره"
                             >
-                              <Check className="w-3.5 h-3.5" />
+                              {busyId === `rename-grp-${group.id}` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -279,19 +334,29 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
+                          disabled={busyId === `arch-grp-${group.id}`}
                           onClick={() => void handleToggleGroupArchived(group.id, true)}
-                          className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-surface-muted)]"
+                          className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-surface-muted)] disabled:opacity-50"
                           title="غیرفعال کردن (سوابق در گزارش‌ها می‌ماند)"
                         >
-                          <Archive className="w-3.5 h-3.5" />
+                          {busyId === `arch-grp-${group.id}` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Archive className="w-3.5 h-3.5" />
+                          )}
                         </button>
                         <button
                           type="button"
+                          disabled={busyId === `del-grp-${group.id}`}
                           onClick={() => void handleDeleteGroup(group.id)}
-                          className="p-1.5 rounded-lg text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)]"
+                          className="p-1.5 rounded-lg text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)] disabled:opacity-50"
                           title="حذف کامل دسته"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          {busyId === `del-grp-${group.id}` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -318,10 +383,15 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                                 />
                                 <button
                                   type="button"
+                                  disabled={busyId === `rename-item-${item.id}`}
                                   onClick={() => void handleRenameItem(item.id)}
-                                  className="p-1 text-[var(--pomi-success-text)]"
+                                  className="p-1 text-[var(--pomi-success-text)] disabled:opacity-50"
                                 >
-                                  <Check className="w-3.5 h-3.5" />
+                                  {busyId === `rename-item-${item.id}` ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <Check className="w-3.5 h-3.5" />
+                                  )}
                                 </button>
                                 <button
                                   type="button"
@@ -352,19 +422,29 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                                 <div className="flex items-center gap-1 shrink-0">
                                   <button
                                     type="button"
+                                    disabled={busyId === `arch-item-${item.id}`}
                                     onClick={() => void handleToggleItemArchived(item.id, true)}
-                                    className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-text)]"
+                                    className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-text)] disabled:opacity-50"
                                     title="غیرفعال کردن"
                                   >
-                                    <Archive className="w-3.5 h-3.5" />
+                                    {busyId === `arch-item-${item.id}` ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Archive className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={busyId === `del-item-${item.id}`}
                                     onClick={() => void handleDeleteItem(item.id)}
-                                    className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)]"
+                                    className="p-1 text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)] disabled:opacity-50"
                                     title="حذف"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    {busyId === `del-item-${item.id}` ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                 </div>
                               </>
@@ -389,11 +469,15 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                       />
                       <button
                         type="submit"
-                        disabled={!(newItemInputs[group.id] || '').trim()}
+                        disabled={addingItemGroupId === group.id || !(newItemInputs[group.id] || '').trim()}
                         className="pomi-btn-secondary px-2.5 py-1.5 text-xs font-medium inline-flex items-center gap-1 disabled:opacity-40"
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>افزودن</span>
+                        {addingItemGroupId === group.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5" />
+                        )}
+                        <span>{addingItemGroupId === group.id ? 'در حال ثبت...' : 'افزودن'}</span>
                       </button>
                     </form>
                   </div>
@@ -425,10 +509,15 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                       <span>{g.name} (دسته‌بندی)</span>
                       <button
                         type="button"
+                        disabled={busyId === `arch-grp-${g.id}`}
                         onClick={() => void handleToggleGroupArchived(g.id, false)}
-                        className="inline-flex items-center gap-1 text-[var(--pomi-success-text)] font-medium"
+                        className="inline-flex items-center gap-1 text-[var(--pomi-success-text)] font-medium disabled:opacity-50"
                       >
-                        <ArchiveRestore className="w-3.5 h-3.5" />
+                        {busyId === `arch-grp-${g.id}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ArchiveRestore className="w-3.5 h-3.5" />
+                        )}
                         <span>فعال‌سازی</span>
                       </button>
                     </div>
@@ -441,10 +530,15 @@ export const TaxonomyDrawer: React.FC<TaxonomyDrawerProps> = ({
                       <span>{item.name}</span>
                       <button
                         type="button"
+                        disabled={busyId === `arch-item-${item.id}`}
                         onClick={() => void handleToggleItemArchived(item.id, false)}
-                        className="inline-flex items-center gap-1 text-[var(--pomi-success-text)] font-medium"
+                        className="inline-flex items-center gap-1 text-[var(--pomi-success-text)] font-medium disabled:opacity-50"
                       >
-                        <ArchiveRestore className="w-3.5 h-3.5" />
+                        {busyId === `arch-item-${item.id}` ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <ArchiveRestore className="w-3.5 h-3.5" />
+                        )}
                         <span>فعال‌سازی</span>
                       </button>
                     </div>

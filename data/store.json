@@ -1,20 +1,6 @@
 {
-  "groups": [
-    {
-      "id": "grp-d531e1a4",
-      "name": "یادگیری اماری",
-      "color": "#FF6347",
-      "archived": false
-    }
-  ],
+  "groups": [],
   "categories": [],
-  "weeklyBudgets": {
-    "1405-09-07": {
-      "weekId": "1405-09-07",
-      "allocations": {},
-      "note": "میخوام این هفته شاد باشم",
-      "updatedAt": "2026-12-04T19:25:40.314Z"
-    }
-  },
+  "weeklyBudgets": {},
   "dailyRecords": {}
 }

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   FileCheck2,
+  Loader2,
   RefreshCw,
   Send,
 } from 'lucide-react';
@@ -233,11 +234,12 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={loading}
               onClick={() => void fetchReports()}
-              className="pomi-btn-secondary min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+              className="pomi-btn-secondary min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>به‌روزرسانی</span>
+              <span>{loading ? 'در حال بارگذاری...' : 'به‌روزرسانی'}</span>
             </button>
             <a
               href="/api/export/excel"
@@ -251,11 +253,15 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
               notionStatus.selectedTargetId && (
                 <button
                   type="button"
-                  onClick={() => onSyncWeekToNotion(selectedWeekId)}
+                  onClick={() => void onSyncWeekToNotion(selectedWeekId)}
                   disabled={syncingNotion}
                   className="pomi-btn-primary min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  {syncingNotion ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
                   <span>{syncingNotion ? 'در حال ارسال...' : 'ارسال هفته به Notion'}</span>
                 </button>
               )}

@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FileText,
   KeyRound,
+  Loader2,
   LogOut,
   RefreshCw,
   Send,
@@ -76,6 +77,11 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
   const [viewingFile, setViewingFile] = useState<ParsedMarkdownDay | null>(null);
   const [tokenInput, setTokenInput] = useState('');
   const [connectingToken, setConnectingToken] = useState(false);
+  const [connectingOAuth, setConnectingOAuth] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [selectingTargetId, setSelectingTargetId] = useState<string | null>(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+  const [deletingDate, setDeletingDate] = useState<string | null>(null);
   const [selectedNotionPageIds, setSelectedNotionPageIds] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -89,7 +95,7 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
 
   const handleTokenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tokenInput.trim()) return;
+    if (!tokenInput.trim() || connectingToken) return;
     setConnectingToken(true);
     try {
       await onConnectNotionToken(tokenInput.trim());
@@ -102,8 +108,13 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
   const handleExcelFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    await onImportExcel(file);
-    e.target.value = '';
+    setImportingExcel(true);
+    try {
+      await onImportExcel(file);
+    } finally {
+      setImportingExcel(false);
+      e.target.value = '';
+    }
   };
 
   const callbackUrl = `${window.location.origin}/auth/notion/callback`;
@@ -126,11 +137,23 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
             {notionStatus.connected && (
               <button
                 type="button"
-                onClick={onDisconnectNotion}
-                className="pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--pomi-error)]"
+                disabled={disconnecting}
+                onClick={async () => {
+                  setDisconnecting(true);
+                  try {
+                    await onDisconnectNotion();
+                  } finally {
+                    setDisconnecting(false);
+                  }
+                }}
+                className="pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--pomi-error)] disabled:opacity-50"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>قطع اتصال</span>
+                {disconnecting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="w-3.5 h-3.5" />
+                )}
+                <span>{disconnecting ? 'در حال قطع...' : 'قطع اتصال'}</span>
               </button>
             )}
           </div>
@@ -152,12 +175,23 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={onConnectNotionOAuth}
-                    disabled={!notionStatus.oauthConfigured}
+                    onClick={async () => {
+                      setConnectingOAuth(true);
+                      try {
+                        await onConnectNotionOAuth();
+                      } finally {
+                        setConnectingOAuth(false);
+                      }
+                    }}
+                    disabled={!notionStatus.oauthConfigured || connectingOAuth}
                     className="pomi-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>اتصال با Notion OAuth</span>
+                    {connectingOAuth ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    )}
+                    <span>{connectingOAuth ? 'در حال باز کردن...' : 'اتصال با Notion OAuth'}</span>
                   </button>
                 </div>
                 <div className="text-[11px] text-[var(--pomi-text-secondary)]">
@@ -202,9 +236,10 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   <button
                     type="submit"
                     disabled={connectingToken || !tokenInput.trim()}
-                    className="pomi-btn-primary px-4 py-2.5 text-xs font-bold disabled:opacity-50 whitespace-nowrap"
+                    className="pomi-btn-primary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold disabled:opacity-50 whitespace-nowrap"
                   >
-                    {connectingToken ? 'در حال بررسی...' : 'اتصال و تایید توکن'}
+                    {connectingToken && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{connectingToken ? 'در حال بررسی...' : 'اتصال و تایید توکن'}</span>
                   </button>
                 </div>
 
@@ -224,9 +259,10 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                           setConnectingToken(false);
                         }
                       }}
-                      className="pomi-btn-secondary px-3 py-1.5 text-xs font-semibold text-[var(--pomi-primary)] whitespace-nowrap"
+                      className="pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--pomi-primary)] disabled:opacity-50 whitespace-nowrap"
                     >
-                      اتصال با توکن سرور
+                      {connectingToken && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{connectingToken ? 'در حال اتصال...' : 'اتصال با توکن سرور'}</span>
                     </button>
                   </div>
                 )}
@@ -249,12 +285,12 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={onRefreshNotionTargets}
+                    onClick={() => void onRefreshNotionTargets()}
                     disabled={loadingTargets}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--pomi-primary)] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--pomi-primary)] hover:underline disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingTargets ? 'animate-spin' : ''}`} />
-                    <span>به‌روزرسانی</span>
+                    <span>{loadingTargets ? 'در حال دریافت...' : 'به‌روزرسانی'}</span>
                   </button>
                 </div>
 
@@ -266,19 +302,33 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto">
                     {notionTargets.map((target) => {
                       const isSelected = notionStatus.selectedTargetId === target.id;
+                      const isSelecting = selectingTargetId === target.id;
                       return (
                         <button
                           key={target.id}
                           type="button"
-                          onClick={() => onSelectNotionTarget(target)}
-                          className={`p-3 rounded-[14px] border text-right transition-colors ${
+                          disabled={isSelecting}
+                          onClick={async () => {
+                            setSelectingTargetId(target.id);
+                            try {
+                              await onSelectNotionTarget(target);
+                            } finally {
+                              setSelectingTargetId(null);
+                            }
+                          }}
+                          className={`p-3 rounded-[14px] border text-right transition-colors disabled:opacity-60 ${
                             isSelected
                               ? 'border-[var(--pomi-primary)] bg-[var(--pomi-accent-surface)]'
                               : 'border-[var(--pomi-border)] bg-[var(--pomi-bg)]/50 hover:bg-[var(--pomi-surface-muted)]'
                           }`}
                         >
-                          <div className="text-xs font-bold text-[var(--pomi-text)] truncate">
-                            {target.title}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-xs font-bold text-[var(--pomi-text)] truncate">
+                              {target.title}
+                            </div>
+                            {isSelecting && (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--pomi-primary)] shrink-0" />
+                            )}
                           </div>
                           <div className="text-[11px] text-[var(--pomi-text-secondary)] mt-0.5">
                             {target.type === 'database' ? 'دیتابیس Notion' : 'صفحه والد Notion'}
@@ -295,21 +345,31 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   <div className="pt-3 border-t border-[var(--pomi-border)] flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
-                      onClick={() => onSyncDayToNotion(selectedDate)}
+                      onClick={() => void onSyncDayToNotion(selectedDate)}
                       disabled={syncingNotion}
                       className="pomi-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold disabled:opacity-50"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>ارسال روز جاری ({selectedDate})</span>
+                      {syncingNotion ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {syncingNotion ? 'در حال ارسال...' : `ارسال روز جاری (${selectedDate})`}
+                      </span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => onSyncWeekToNotion(selectedWeekId)}
+                      onClick={() => void onSyncWeekToNotion(selectedWeekId)}
                       disabled={syncingNotion}
                       className="pomi-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold disabled:opacity-50"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>ارسال خلاصه هفته</span>
+                      {syncingNotion ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      <span>{syncingNotion ? 'در حال ارسال...' : 'ارسال خلاصه هفته'}</span>
                     </button>
                   </div>
 
@@ -330,7 +390,11 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                         disabled={loadingNotionPages}
                         className="pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
                       >
-                        <CloudDownload className="w-3.5 h-3.5" />
+                        {loadingNotionPages ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CloudDownload className="w-3.5 h-3.5" />
+                        )}
                         <span>
                           {loadingNotionPages ? 'در حال دریافت...' : 'دریافت صفحات'}
                         </span>
@@ -376,7 +440,11 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                             }}
                             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[12px] bg-[var(--pomi-success)] hover:bg-[var(--pomi-success-hover)] disabled:opacity-40 text-white text-xs font-bold transition-colors"
                           >
-                            <CloudDownload className="w-3.5 h-3.5" />
+                            {restoringNotion ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <CloudDownload className="w-3.5 h-3.5" />
+                            )}
                             <span>
                               {restoringNotion
                                 ? 'در حال بازیابی...'
@@ -440,9 +508,10 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                                     e.preventDefault();
                                     void onRestoreFromNotion([page.id]);
                                   }}
-                                  className="pomi-btn-secondary px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 whitespace-nowrap"
+                                  className="pomi-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 whitespace-nowrap"
                                 >
-                                  بازیابی
+                                  {restoringNotion && <Loader2 className="w-3 h-3 animate-spin" />}
+                                  <span>بازیابی</span>
                                 </button>
                               </label>
                             );
@@ -493,11 +562,16 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
             />
             <button
               type="button"
+              disabled={importingExcel}
               onClick={() => fileInputRef.current?.click()}
-              className="pomi-btn-secondary inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold"
+              className="pomi-btn-secondary inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold disabled:opacity-60"
             >
-              <Upload className="w-4 h-4" />
-              <span>ورود / بازیابی از فایل اکسل</span>
+              {importingExcel ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Upload className="w-4 h-4" />
+              )}
+              <span>{importingExcel ? 'در حال ورود اطلاعات...' : 'ورود / بازیابی از فایل اکسل'}</span>
             </button>
           </div>
         </section>
@@ -542,80 +616,99 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                sortedFiles.map((file) => (
-                  <tr
-                    key={file.date}
-                    className="hover:bg-[var(--pomi-bg)]/50 transition-colors"
-                  >
-                    <td className="py-3 px-4">
-                      <button
-                        type="button"
-                        onClick={() => onOpenDay(file.date)}
-                        dir="ltr"
-                        className="font-mono text-xs font-bold text-[var(--pomi-primary)] hover:underline"
-                      >
-                        {file.filename}
-                      </button>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--pomi-text-secondary)]">
-                      {file.weekdayName}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--pomi-text)] tabular-nums">
-                      {toPersianDigits(file.totalCompletedBlocks)} از{' '}
-                      {toPersianDigits(file.totalPlannedBlocks)}
-                    </td>
-                    <td className="py-3 px-4 text-xs font-semibold text-[var(--pomi-text)] tabular-nums">
-                      {formatMinutesFa(file.totalFocusMinutes)}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[var(--pomi-text-secondary)]">
-                      {file.notionSyncedAt ? (
-                        <span className="text-[var(--pomi-success-text)] font-medium">
-                          همگام‌سازی شده
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center justify-end gap-1.5">
+                sortedFiles.map((file) => {
+                  const isDeleting = deletingDate === file.date;
+                  return (
+                    <tr
+                      key={file.date}
+                      className="hover:bg-[var(--pomi-bg)]/50 transition-colors"
+                    >
+                      <td className="py-3 px-4">
                         <button
                           type="button"
-                          onClick={() => setViewingFile(file)}
-                          className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-text)] hover:bg-[var(--pomi-surface-muted)]"
-                          title="مشاهده محتوای Markdown"
+                          onClick={() => onOpenDay(file.date)}
+                          dir="ltr"
+                          className="font-mono text-xs font-bold text-[var(--pomi-primary)] hover:underline"
                         >
-                          <Eye className="w-4 h-4" />
+                          {file.filename}
                         </button>
-                        <a
-                          href={`/api/files/markdown/${encodeURIComponent(file.date)}?download=1`}
-                          className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-primary)] hover:bg-[var(--pomi-surface-muted)]"
-                          title="دانلود فایل .md"
-                        >
-                          <Download className="w-4 h-4" />
-                        </a>
-                        {notionStatus.connected && notionStatus.selectedTargetId && (
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[var(--pomi-text-secondary)]">
+                        {file.weekdayName}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[var(--pomi-text)] tabular-nums">
+                        {toPersianDigits(file.totalCompletedBlocks)} از{' '}
+                        {toPersianDigits(file.totalPlannedBlocks)}
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold text-[var(--pomi-text)] tabular-nums">
+                        {formatMinutesFa(file.totalFocusMinutes)}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-[var(--pomi-text-secondary)]">
+                        {file.notionSyncedAt ? (
+                          <span className="text-[var(--pomi-success-text)] font-medium">
+                            همگام‌سازی شده
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onSyncDayToNotion(file.date)}
-                            disabled={syncingNotion}
-                            className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-success-text)] hover:bg-[var(--pomi-success-soft)] disabled:opacity-40"
-                            title="ارسال به Notion"
+                            onClick={() => setViewingFile(file)}
+                            className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-text)] hover:bg-[var(--pomi-surface-muted)]"
+                            title="مشاهده محتوای Markdown"
                           >
-                            <Send className="w-4 h-4" />
+                            <Eye className="w-4 h-4" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onDeleteFile(file.date)}
-                          className="p-1.5 rounded-lg text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)]"
-                          title="حذف فایل"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          <a
+                            href={`/api/files/markdown/${encodeURIComponent(file.date)}?download=1`}
+                            className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-primary)] hover:bg-[var(--pomi-surface-muted)]"
+                            title="دانلود فایل .md"
+                          >
+                            <Download className="w-4 h-4" />
+                          </a>
+                          {notionStatus.connected && notionStatus.selectedTargetId && (
+                            <button
+                              type="button"
+                              onClick={() => void onSyncDayToNotion(file.date)}
+                              disabled={syncingNotion}
+                              className="p-1.5 rounded-lg text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-success-text)] hover:bg-[var(--pomi-success-soft)] disabled:opacity-40"
+                              title="ارسال به Notion"
+                            >
+                              {syncingNotion ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Send className="w-4 h-4" />
+                              )}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isDeleting}
+                            onClick={async () => {
+                              setDeletingDate(file.date);
+                              try {
+                                await onDeleteFile(file.date);
+                              } finally {
+                                setDeletingDate(null);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg text-[var(--pomi-text-muted)] hover:text-[var(--pomi-error)] disabled:opacity-40"
+                            title="حذف فایل"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

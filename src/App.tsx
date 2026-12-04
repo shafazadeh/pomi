@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Moon, Save, Sun, X } from 'lucide-react';
+import { Check, Loader2, Moon, Save, Sun, X } from 'lucide-react';
 import { FilesAndNotionView } from './components/FilesAndNotionView.tsx';
 import { PomiBrandIcon } from './components/PomiMascot.tsx';
 import { TodayFocusView, type TimerMode } from './components/TodayFocusView.tsx';
@@ -818,7 +818,7 @@ export default function App() {
               title={`ذخیره در فایل ${selectedDate}.md`}
             >
               {savingMarkdown ? (
-                <Save className="w-3.5 h-3.5 text-[var(--pomi-primary)]" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--pomi-primary)]" />
               ) : currentRecord.savedAt ? (
                 <Check className="w-3.5 h-3.5 text-[var(--pomi-success-text)]" />
               ) : (
@@ -976,10 +976,6 @@ export default function App() {
                 dailyRecords={dailyRecords}
                 onUpdateDailyRecord={handleUpdateDailyRecord}
                 onSaveWeeklyBudget={handleSaveWeeklyBudget}
-                onOpenDay={(date) => {
-                  handleSelectDate(date);
-                  setActiveTab('today');
-                }}
               />
             )}
 
