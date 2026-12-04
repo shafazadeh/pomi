@@ -44,6 +44,13 @@ const PRESET_COLORS = [
   '#9C6ADE',
 ];
 
+function normalizeDigitsToAscii(raw: string): string {
+  return raw
+    .replace(/[۰-۹]/g, (ch) => String(ch.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (ch) => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[^\d]/g, '');
+}
+
 interface WeeklyBudgetViewProps {
   selectedWeekId: string;
   currentWeekId: string;
@@ -82,10 +89,16 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
   const [draftNote, setDraftNote] = useState<string>(() => savedBudget?.note ?? '');
   const [editingWeekRef, setEditingWeekRef] = useState(selectedWeekId);
 
+  // Draft string states so direct typing in budget/day inputs handles empty & Persian/English digits smoothly
+  const [budgetInputDrafts, setBudgetInputDrafts] = useState<Record<string, string>>({});
+  const [cellInputDrafts, setCellInputDrafts] = useState<Record<string, string>>({});
+
   if (editingWeekRef !== selectedWeekId) {
     setEditingWeekRef(selectedWeekId);
     setDraftAllocations(weeklyBudgets[selectedWeekId]?.allocations ?? {});
     setDraftNote(weeklyBudgets[selectedWeekId]?.note ?? '');
+    setBudgetInputDrafts({});
+    setCellInputDrafts({});
   }
 
   // Day Schedule Dialog state (opens on clicking a day card OR a day column header)
@@ -150,7 +163,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
   const { weeklyActuals, dayItemCounts, dayTotals, dayItemNotes, weeklyItemNotes } = useMemo(() => {
     const actuals = new Map<string, { planned: number; completed: number }>();
     const perDayItem = new Map<string, { planned: number; completed: number; pending: number }>();
-    const perDayTotal = new Map<string, { planned: number; completed: number; minutes: number }>();
+    const perDayTotal = new Map<
+      string,
+      { planned: number; completed: number; minutes: number; completedMinutes: number }
+    >();
     const perDayItemNotes = new Map<string, string[]>();
     const perWeekItemNotes = new Map<
       string,
@@ -159,14 +175,18 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
 
     for (const day of weekDays) {
       const rec = dailyRecords[day.isoJalali];
-      const daySummary = { planned: 0, completed: 0, minutes: 0 };
+      const daySummary = { planned: 0, completed: 0, minutes: 0, completedMinutes: 0 };
       const dayNotesByItem = new Map<string, string[]>();
 
       if (rec) {
         for (const blk of rec.blocks) {
+          const blkMins = blk.durationMinutes || 25;
           daySummary.planned += 1;
-          daySummary.minutes += blk.durationMinutes || 25;
-          if (blk.status === 'completed') daySummary.completed += 1;
+          daySummary.minutes += blkMins;
+          if (blk.status === 'completed') {
+            daySummary.completed += 1;
+            daySummary.completedMinutes += blkMins;
+          }
 
           const itemCur = actuals.get(blk.categoryId) ?? { planned: 0, completed: 0 };
           itemCur.planned += 1;
@@ -226,8 +246,16 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
     (sum, day) => sum + (dayTotals.get(day.isoJalali)?.planned ?? 0),
     0
   );
+  const totalScheduledMinutes = weekDays.reduce(
+    (sum, day) => sum + (dayTotals.get(day.isoJalali)?.minutes ?? 0),
+    0
+  );
   const totalCompletedBlocks = weekDays.reduce(
     (sum, day) => sum + (dayTotals.get(day.isoJalali)?.completed ?? 0),
+    0
+  );
+  const totalCompletedMinutes = weekDays.reduce(
+    (sum, day) => sum + (dayTotals.get(day.isoJalali)?.completedMinutes ?? 0),
     0
   );
   const totalRemainingBlocks = Math.max(0, totalBudgetBlocks - totalCompletedBlocks);
@@ -274,6 +302,45 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
       ...rec,
       blocks: rec.blocks.filter((_, i) => i !== targetIdx),
     });
+  };
+
+  const handleSetDayItemCount = (isoDate: string, itemId: string, targetCount: number) => {
+    const rec = getOrCreateDayRecord(isoDate);
+    const itemBlocks = rec.blocks.filter((b) => b.categoryId === itemId);
+    const completedCount = itemBlocks.filter((b) => b.status === 'completed').length;
+    const clamped = Math.max(completedCount, Math.min(50, Math.floor(targetCount) || 0));
+    const currentCount = itemBlocks.length;
+
+    if (clamped === currentCount) return;
+
+    if (clamped > currentCount) {
+      const toAdd = clamped - currentCount;
+      const newBlocks: DailyBlock[] = Array.from({ length: toAdd }, () => ({
+        id: `blk-${crypto.randomUUID().slice(0, 8)}`,
+        categoryId: itemId,
+        durationMinutes: 25,
+        status: 'pending',
+      }));
+      onUpdateDailyRecord({
+        ...rec,
+        blocks: [...rec.blocks, ...newBlocks],
+      });
+    } else {
+      let toRemove = currentCount - clamped;
+      const reversedFiltered: DailyBlock[] = [];
+      for (let i = rec.blocks.length - 1; i >= 0; i -= 1) {
+        const blk = rec.blocks[i];
+        if (blk.categoryId === itemId && blk.status === 'pending' && toRemove > 0) {
+          toRemove -= 1;
+          continue;
+        }
+        reversedFiltered.push(blk);
+      }
+      onUpdateDailyRecord({
+        ...rec,
+        blocks: reversedFiltered.reverse(),
+      });
+    }
   };
 
   const handleToggleBlockStatusInDialog = (isoDate: string, blockId: string) => {
@@ -468,8 +535,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                 <ChevronRight className="w-4 h-4" />
               </button>
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-[var(--pomi-text)]">
-                  بودجه و برنامه هفته · {weekRangeLabel}
+                <h2 className="text-base sm:text-lg font-bold text-[var(--pomi-text)] flex flex-wrap items-center gap-2">
+                  <span>بودجه و برنامه هفته</span>
+                  <span className="text-[var(--pomi-text-muted)] font-normal" aria-hidden="true">|</span>
+                  <span>{weekRangeLabel}</span>
                 </h2>
                 <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5">
                   بودجه هر فعالیت رو تعیین کن و بلوک‌های ۲۵ دقیقه‌ای رو روی روزهای هفته بچین
@@ -536,7 +605,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
             <div className="rounded-[16px] bg-[var(--pomi-bg)] border border-[var(--pomi-border)] p-3.5">
               <div className="text-xs text-[var(--pomi-text-secondary)]">چیده‌شده در ۷ روز</div>
               <div className="mt-1 text-lg font-bold text-[var(--pomi-primary)] tabular-nums">
-                {formatMinutesFa(totalScheduledBlocks * 25)}
+                {formatMinutesFa(totalScheduledMinutes)}
               </div>
               <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums">
                 {toPersianDigits(totalScheduledBlocks)} بلوک روی روزهای هفته
@@ -546,7 +615,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
             <div className="rounded-[16px] bg-[var(--pomi-success-soft)]/60 border border-[var(--pomi-success)]/25 p-3.5">
               <div className="text-xs text-[var(--pomi-success-text)]">انجام‌شده تا الان</div>
               <div className="mt-1 text-lg font-bold text-[var(--pomi-success-text)] tabular-nums">
-                {formatMinutesFa(totalCompletedBlocks * 25)}
+                {formatMinutesFa(totalCompletedMinutes)}
               </div>
               <div className="text-[11px] text-[var(--pomi-success-text)]/80 tabular-nums">
                 {toPersianDigits(totalCompletedBlocks)} بلوک تکمیل‌شده
@@ -638,35 +707,45 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                       {day.shortFa}
                     </div>
 
-                    <div className="mt-2.5 space-y-1">
+                    <div className="mt-2.5 space-y-1.5">
                       {dayItems.length === 0 ? (
                         <p className="text-[11px] text-[var(--pomi-text-muted)]">بدون برنامه</p>
                       ) : (
                         <>
-                          {dayItems.slice(0, 2).map(([catId, cnt]) => {
+                          {dayItems.slice(0, 3).map(([catId, cnt]) => {
                             const cat = itemMap.get(catId);
                             const grp = cat ? groupMap.get(cat.groupId) : undefined;
                             return (
                               <div
                                 key={catId}
-                                className="flex items-center justify-between gap-1 text-[11px] text-[var(--pomi-text)]"
+                                className="flex items-start justify-between gap-1.5 text-[11px] text-[var(--pomi-text)]"
+                                title={grp ? `${grp.name} / ${cat?.name ?? catId}` : (cat?.name ?? catId)}
                               >
-                                <div className="flex items-center gap-1 min-w-0">
+                                <div className="flex items-start gap-1.5 min-w-0 flex-1">
                                   <span
-                                    className="w-2 h-2 rounded-[3px] shrink-0"
+                                    className="w-2 h-2 rounded-[3px] shrink-0 mt-1"
                                     style={{ backgroundColor: grp?.color ?? '#FF6347' }}
                                   />
-                                  <span className="truncate">{cat?.name ?? catId}</span>
+                                  <div className="min-w-0 flex-1">
+                                    {grp && (
+                                      <div className="text-[10px] text-[var(--pomi-text-secondary)] truncate leading-tight">
+                                        {grp.name}
+                                      </div>
+                                    )}
+                                    <div className="text-[11px] font-semibold text-[var(--pomi-text)] truncate leading-tight">
+                                      {cat?.name ?? catId}
+                                    </div>
+                                  </div>
                                 </div>
-                                <span className="font-bold tabular-nums shrink-0">
+                                <span className="font-bold tabular-nums shrink-0 pt-0.5">
                                   ×{toPersianDigits(cnt)}
                                 </span>
                               </div>
                             );
                           })}
-                          {dayItems.length > 2 && (
+                          {dayItems.length > 3 && (
                             <div className="text-[10px] text-[var(--pomi-text-secondary)] tabular-nums">
-                              +{toPersianDigits(dayItems.length - 2)} مورد دیگر
+                              +{toPersianDigits(dayItems.length - 3)} مورد دیگر
                             </div>
                           )}
                         </>
@@ -674,11 +753,12 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-[var(--pomi-border)] flex items-center justify-between gap-1 text-[11px]">
-                    <span className="font-semibold text-[var(--pomi-text)] tabular-nums">
-                      {summary.planned > 0
-                        ? `${toPersianDigits(summary.planned)} بلوک · ${formatMinutesFa(summary.minutes)}`
-                        : '۰ دقیقه'}
+                  <div className="pt-2 border-t border-[var(--pomi-border)] flex flex-col gap-0.5 text-[11px] tabular-nums">
+                    <span className="font-bold text-[var(--pomi-text)]">
+                      {summary.planned > 0 ? `${toPersianDigits(summary.planned)} بلوک` : '۰ بلوک'}
+                    </span>
+                    <span className="text-[var(--pomi-text-secondary)]">
+                      {formatMinutesFa(summary.minutes)}
                     </span>
                   </div>
                 </div>
@@ -1052,35 +1132,110 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                                   )}
                                 </td>
 
-                                {/* Weekly Budget Stepper */}
+                                {/* Weekly Budget Stepper (with direct number typing) */}
                                 <td className="py-3 px-2 text-center">
                                   <div className="inline-flex items-center gap-1">
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleSetAllocation(item.id, budgetBlocks - 1)
-                                      }
+                                      onClick={() => {
+                                        setBudgetInputDrafts((p) => {
+                                          const next = { ...p };
+                                          delete next[item.id];
+                                          return next;
+                                        });
+                                        handleSetAllocation(item.id, budgetBlocks - 1);
+                                      }}
                                       className="pomi-btn-secondary w-6 h-7 inline-flex items-center justify-center"
                                       aria-label={`کاهش بودجه هفته ${item.name}`}
                                     >
                                       <Minus className="w-3 h-3" />
                                     </button>
                                     <input
-                                      type="number"
-                                      min={0}
-                                      max={200}
-                                      value={budgetBlocks}
-                                      onChange={(e) =>
-                                        handleSetAllocation(item.id, Number(e.target.value))
+                                      type="text"
+                                      inputMode="numeric"
+                                      dir="ltr"
+                                      value={
+                                        budgetInputDrafts[item.id] !== undefined
+                                          ? budgetInputDrafts[item.id]
+                                          : toPersianDigits(budgetBlocks)
                                       }
+                                      onFocus={(e) => {
+                                        const target = e.currentTarget;
+                                        setBudgetInputDrafts((p) => ({
+                                          ...p,
+                                          [item.id]: String(budgetBlocks),
+                                        }));
+                                        requestAnimationFrame(() => target.select());
+                                      }}
+                                      onChange={(e) => {
+                                        const ascii = normalizeDigitsToAscii(e.target.value);
+                                        setBudgetInputDrafts((p) => ({
+                                          ...p,
+                                          [item.id]: ascii,
+                                        }));
+                                        if (ascii !== '') {
+                                          handleSetAllocation(item.id, Number(ascii));
+                                        }
+                                      }}
+                                      onBlur={() => {
+                                        const draft = budgetInputDrafts[item.id];
+                                        if (draft !== undefined) {
+                                          handleSetAllocation(
+                                            item.id,
+                                            draft === '' ? 0 : Number(draft)
+                                          );
+                                          setBudgetInputDrafts((p) => {
+                                            const next = { ...p };
+                                            delete next[item.id];
+                                            return next;
+                                          });
+                                        }
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.currentTarget.blur();
+                                        } else if (e.key === 'Escape') {
+                                          setBudgetInputDrafts((p) => {
+                                            const next = { ...p };
+                                            delete next[item.id];
+                                            return next;
+                                          });
+                                          e.currentTarget.blur();
+                                        } else if (e.key === 'ArrowUp') {
+                                          e.preventDefault();
+                                          const cur =
+                                            Number(budgetInputDrafts[item.id] ?? budgetBlocks) || 0;
+                                          const nextVal = Math.min(200, cur + 1);
+                                          setBudgetInputDrafts((p) => ({
+                                            ...p,
+                                            [item.id]: String(nextVal),
+                                          }));
+                                          handleSetAllocation(item.id, nextVal);
+                                        } else if (e.key === 'ArrowDown') {
+                                          e.preventDefault();
+                                          const cur =
+                                            Number(budgetInputDrafts[item.id] ?? budgetBlocks) || 0;
+                                          const nextVal = Math.max(0, cur - 1);
+                                          setBudgetInputDrafts((p) => ({
+                                            ...p,
+                                            [item.id]: String(nextVal),
+                                          }));
+                                          handleSetAllocation(item.id, nextVal);
+                                        }
+                                      }}
                                       aria-label={`بودجه هفته ${item.name}`}
                                       className="w-11 text-center py-1 text-xs font-bold pomi-input tabular-nums"
                                     />
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        handleSetAllocation(item.id, budgetBlocks + 1)
-                                      }
+                                      onClick={() => {
+                                        setBudgetInputDrafts((p) => {
+                                          const next = { ...p };
+                                          delete next[item.id];
+                                          return next;
+                                        });
+                                        handleSetAllocation(item.id, budgetBlocks + 1);
+                                      }}
                                       className="pomi-btn-secondary w-6 h-7 inline-flex items-center justify-center"
                                       aria-label={`افزودن بودجه هفته ${item.name}`}
                                     >
@@ -1089,16 +1244,17 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                                   </div>
                                 </td>
 
-                                {/* 7 Day Cells: Saturday -> Friday */}
+                                {/* 7 Day Cells: Saturday -> Friday (with direct number typing) */}
                                 {weekDays.map((day) => {
                                   const isToday = day.isoJalali === todayDate;
-                                  const cell = dayItemCounts.get(`${day.isoJalali}::${item.id}`) ?? {
+                                  const cellKey = `${day.isoJalali}::${item.id}`;
+                                  const cell = dayItemCounts.get(cellKey) ?? {
                                     planned: 0,
                                     completed: 0,
                                     pending: 0,
                                   };
-                                  const cellNotes =
-                                    dayItemNotes.get(`${day.isoJalali}::${item.id}`) ?? [];
+                                  const cellNotes = dayItemNotes.get(cellKey) ?? [];
+                                  const draftCellVal = cellInputDrafts[cellKey];
 
                                   return (
                                     <td
@@ -1111,30 +1267,120 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                                         <button
                                           type="button"
                                           disabled={cell.pending === 0}
-                                          onClick={() =>
-                                            handleRemovePendingBlockFromDay(day.isoJalali, item.id)
-                                          }
+                                          onClick={() => {
+                                            setCellInputDrafts((p) => {
+                                              const next = { ...p };
+                                              delete next[cellKey];
+                                              return next;
+                                            });
+                                            handleRemovePendingBlockFromDay(day.isoJalali, item.id);
+                                          }}
                                           aria-label={`کم کردن از ${day.weekdayName} برای ${item.name}`}
                                           className="w-5 h-6 inline-flex items-center justify-center rounded-[6px] text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-surface-muted)] disabled:opacity-25 transition-colors"
                                         >
                                           <Minus className="w-3 h-3" />
                                         </button>
-                                        <span
-                                          className={`min-w-[16px] text-xs font-bold tabular-nums ${
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          dir="ltr"
+                                          value={
+                                            draftCellVal !== undefined
+                                              ? draftCellVal
+                                              : toPersianDigits(cell.planned)
+                                          }
+                                          onFocus={(e) => {
+                                            const target = e.currentTarget;
+                                            setCellInputDrafts((p) => ({
+                                              ...p,
+                                              [cellKey]: String(cell.planned),
+                                            }));
+                                            requestAnimationFrame(() => target.select());
+                                          }}
+                                          onChange={(e) => {
+                                            const ascii = normalizeDigitsToAscii(e.target.value);
+                                            setCellInputDrafts((p) => ({
+                                              ...p,
+                                              [cellKey]: ascii,
+                                            }));
+                                          }}
+                                          onBlur={() => {
+                                            const draft = cellInputDrafts[cellKey];
+                                            if (draft !== undefined) {
+                                              const parsed = draft === '' ? 0 : Number(draft);
+                                              handleSetDayItemCount(
+                                                day.isoJalali,
+                                                item.id,
+                                                parsed
+                                              );
+                                              setCellInputDrafts((p) => {
+                                                const next = { ...p };
+                                                delete next[cellKey];
+                                                return next;
+                                              });
+                                            }
+                                          }}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                              e.currentTarget.blur();
+                                            } else if (e.key === 'Escape') {
+                                              setCellInputDrafts((p) => {
+                                                const next = { ...p };
+                                                delete next[cellKey];
+                                                return next;
+                                              });
+                                              e.currentTarget.blur();
+                                            } else if (e.key === 'ArrowUp') {
+                                              e.preventDefault();
+                                              const cur =
+                                                Number(cellInputDrafts[cellKey] ?? cell.planned) ||
+                                                0;
+                                              const nextVal = Math.min(50, cur + 1);
+                                              setCellInputDrafts((p) => ({
+                                                ...p,
+                                                [cellKey]: String(nextVal),
+                                              }));
+                                              handleSetDayItemCount(
+                                                day.isoJalali,
+                                                item.id,
+                                                nextVal
+                                              );
+                                            } else if (e.key === 'ArrowDown') {
+                                              e.preventDefault();
+                                              const cur =
+                                                Number(cellInputDrafts[cellKey] ?? cell.planned) ||
+                                                0;
+                                              const nextVal = Math.max(cell.completed, cur - 1);
+                                              setCellInputDrafts((p) => ({
+                                                ...p,
+                                                [cellKey]: String(nextVal),
+                                              }));
+                                              handleSetDayItemCount(
+                                                day.isoJalali,
+                                                item.id,
+                                                nextVal
+                                              );
+                                            }
+                                          }}
+                                          aria-label={`تعداد بلوک ${day.weekdayName} برای ${item.name}`}
+                                          className={`w-7 text-center bg-transparent border-0 rounded-[6px] py-0.5 text-xs font-bold tabular-nums focus:bg-[var(--pomi-surface-muted)] ${
                                             cell.planned > 0
                                               ? cell.completed === cell.planned
                                                 ? 'text-[var(--pomi-success-text)]'
                                                 : 'text-[var(--pomi-primary)]'
                                               : 'text-[var(--pomi-text-muted)]'
                                           }`}
-                                        >
-                                          {toPersianDigits(cell.planned)}
-                                        </span>
+                                        />
                                         <button
                                           type="button"
-                                          onClick={() =>
-                                            handleAddBlockToDay(day.isoJalali, item.id)
-                                          }
+                                          onClick={() => {
+                                            setCellInputDrafts((p) => {
+                                              const next = { ...p };
+                                              delete next[cellKey];
+                                              return next;
+                                            });
+                                            handleAddBlockToDay(day.isoJalali, item.id);
+                                          }}
                                           aria-label={`افزودن به ${day.weekdayName} برای ${item.name}`}
                                           className="w-5 h-6 inline-flex items-center justify-center rounded-[6px] text-[var(--pomi-text-secondary)] hover:bg-[var(--pomi-accent-surface)] hover:text-[var(--pomi-primary)] transition-colors"
                                         >
@@ -1309,8 +1555,12 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                 <h3 className="text-sm font-bold text-[var(--pomi-text)]">
                   موارد غیرفعال
                 </h3>
-                <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5 tabular-nums">
-                  {toPersianDigits(archivedGroups.length + archivedItemsInActiveGroups.length)} مورد · سوابق این موارد همچنان در گزارش‌ها محفوظ است
+                <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
+                  <span>
+                    {toPersianDigits(archivedGroups.length + archivedItemsInActiveGroups.length)} مورد
+                  </span>
+                  <span aria-hidden="true">|</span>
+                  <span>سوابق این موارد همچنان در گزارش‌ها محفوظ است</span>
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--pomi-primary)] shrink-0">
@@ -1341,8 +1591,10 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                           <div className="text-sm font-semibold text-[var(--pomi-text)]">
                             {grp.name}
                           </div>
-                          <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums">
-                            دسته‌بندی کلی · {toPersianDigits(subItemsCount)} آیتم
+                          <div className="text-[11px] text-[var(--pomi-text-muted)] tabular-nums flex items-center gap-1.5">
+                            <span>دسته‌بندی کلی</span>
+                            <span aria-hidden="true">|</span>
+                            <span>{toPersianDigits(subItemsCount)} آیتم</span>
                           </div>
                         </div>
                       </div>
@@ -1479,16 +1731,21 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                 <h3 id="day-schedule-dialog-title" className="text-base font-bold">
                   برنامه {dialogInfo.formattedFa}
                 </h3>
-                <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5 tabular-nums">
-                  {toPersianDigits(dialogRecord.blocks.length)} بلوک برنامه‌ریزی‌شده ·{' '}
-                  {formatMinutesFa(
-                    dialogRecord.blocks.reduce((s, b) => s + (b.durationMinutes || 25), 0)
-                  )}{' '}
-                  ·{' '}
-                  {toPersianDigits(
-                    dialogRecord.blocks.filter((b) => b.status === 'completed').length
-                  )}{' '}
-                  تکمیل‌شده
+                <p className="text-xs text-[var(--pomi-text-secondary)] mt-0.5 tabular-nums flex flex-wrap items-center gap-1.5">
+                  <span>{toPersianDigits(dialogRecord.blocks.length)} بلوک برنامه‌ریزی‌شده</span>
+                  <span aria-hidden="true">|</span>
+                  <span>
+                    {formatMinutesFa(
+                      dialogRecord.blocks.reduce((s, b) => s + (b.durationMinutes || 25), 0)
+                    )}
+                  </span>
+                  <span aria-hidden="true">|</span>
+                  <span>
+                    {toPersianDigits(
+                      dialogRecord.blocks.filter((b) => b.status === 'completed').length
+                    )}{' '}
+                    تکمیل‌شده
+                  </span>
                 </p>
               </div>
               <button

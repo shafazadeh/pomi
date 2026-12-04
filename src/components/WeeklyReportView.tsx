@@ -496,10 +496,16 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
                           >
                             {day.weekdayName} ({day.date})
                           </button>
-                          <span className="text-[var(--pomi-text-secondary)] tabular-nums">
-                            {day.hasSavedFile
-                              ? `${toPersianDigits(day.completedBlocks)} بلوک · ${formatMinutesFa(day.focusMinutes)}`
-                              : 'ثبت نشده'}
+                          <span className="text-[var(--pomi-text-secondary)] tabular-nums inline-flex items-center gap-1.5">
+                            {day.hasSavedFile ? (
+                              <>
+                                <span>{toPersianDigits(day.completedBlocks)} بلوک</span>
+                                <span aria-hidden="true">|</span>
+                                <span>{formatMinutesFa(day.focusMinutes)}</span>
+                              </>
+                            ) : (
+                              'ثبت نشده'
+                            )}
                           </span>
                         </div>
                         <div className="w-full h-2.5 rounded-full bg-[var(--pomi-surface-muted)] overflow-hidden">
@@ -912,10 +918,18 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
                       >
                         {m.monthName}
                       </button>
-                      <span className="text-[var(--pomi-text-secondary)] tabular-nums">
-                        {m.focusMinutes > 0
-                          ? `${toPersianDigits(m.activeDaysCount)} روز · ${toPersianDigits(m.completedBlocks)} بلوک · ${formatMinutesFa(m.focusMinutes)}`
-                          : '—'}
+                      <span className="text-[var(--pomi-text-secondary)] tabular-nums inline-flex items-center gap-1.5">
+                        {m.focusMinutes > 0 ? (
+                          <>
+                            <span>{toPersianDigits(m.activeDaysCount)} روز</span>
+                            <span aria-hidden="true">|</span>
+                            <span>{toPersianDigits(m.completedBlocks)} بلوک</span>
+                            <span aria-hidden="true">|</span>
+                            <span>{formatMinutesFa(m.focusMinutes)}</span>
+                          </>
+                        ) : (
+                          '—'
+                        )}
                       </span>
                     </div>
                     <div className="w-full h-2.5 rounded-full bg-[var(--pomi-surface-muted)] overflow-hidden">
