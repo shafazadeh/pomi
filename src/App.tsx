@@ -539,17 +539,38 @@ export default function App() {
     if (res.ok) {
       const data = (await res.json()) as {
         importedDays: number;
+        importedBudgets?: number;
         groups: CategoryGroup[];
         categories: Category[];
+        weeklyBudgets?: Record<string, WeeklyBudget>;
         dailyRecords: Record<string, DailyRecord>;
         savedFiles: ParsedMarkdownDay[];
       };
+      const nextBudgets = data.weeklyBudgets ?? {};
       setGroups(data.groups ?? []);
       setCategories(data.categories ?? []);
+      setWeeklyBudgets(nextBudgets);
       setDailyRecords(data.dailyRecords ?? {});
       setSavedFiles(data.savedFiles ?? []);
       setReportRefreshTrigger((v) => v + 1);
-      showToast('success', `${data.importedDays} روز از فایل اکسل وارد و ذخیره شد.`);
+
+      const importedWeekIds = Object.keys(nextBudgets).sort();
+      if (!nextBudgets[selectedWeekId] && importedWeekIds.length > 0) {
+        setSelectedWeekId(importedWeekIds[importedWeekIds.length - 1]);
+      }
+
+      const budgetsCount = data.importedBudgets ?? 0;
+      const summaryParts: string[] = [];
+      if ((data.importedDays ?? 0) > 0) {
+        summaryParts.push(`${data.importedDays} روز`);
+      }
+      if (budgetsCount > 0) {
+        summaryParts.push(`بودجه ${budgetsCount} هفته`);
+      }
+      showToast(
+        'success',
+        `${summaryParts.join(' و ') || 'اطلاعات'} از فایل اکسل با موفقیت همگام‌سازی و ذخیره شد.`
+      );
     } else {
       const err = (await res.json()) as { error?: string };
       showToast('error', err.error || 'خطا در ورود فایل اکسل.');
@@ -999,6 +1020,7 @@ export default function App() {
               <FilesAndNotionView
                 savedFiles={savedFiles}
                 selectedDate={selectedDate}
+                todayDate={todayInfo.isoJalali}
                 selectedWeekId={selectedWeekId}
                 onOpenDay={(date) => {
                   handleSelectDate(date);

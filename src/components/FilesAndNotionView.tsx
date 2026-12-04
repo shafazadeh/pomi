@@ -28,6 +28,7 @@ import { PomiMascot } from './PomiMascot.tsx';
 interface FilesAndNotionViewProps {
   savedFiles: ParsedMarkdownDay[];
   selectedDate: string;
+  todayDate: string;
   selectedWeekId: string;
   onOpenDay: (date: string) => void;
   onDeleteFile: (date: string) => Promise<void>;
@@ -53,6 +54,7 @@ interface FilesAndNotionViewProps {
 export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
   savedFiles,
   selectedDate,
+  todayDate,
   selectedWeekId,
   onOpenDay,
   onDeleteFile,
@@ -541,16 +543,21 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
           </div>
 
           <p className="text-xs text-[var(--pomi-text-secondary)] leading-relaxed">
-            همه رکوردهای روزانه و بودجه‌های هفتگی در یک فایل اکسل استاندارد قابل دانلود و بازیابی مجدد هستند.
+            همه رکوردهای روزانه، برنامه‌های هفته و بودجه‌های هفتگی در فایل اکسل با تاریخ امروز (
+            <span dir="ltr" className="font-mono font-semibold text-[var(--pomi-text)]">
+              pomi-backup-{todayDate}.xlsx
+            </span>
+            ) ذخیره و قابل بازیابی مجدد هستند.
           </p>
 
           <div className="flex flex-col gap-2.5 pt-2">
             <a
-              href="/api/export/excel"
+              href={`/api/export/excel?date=${encodeURIComponent(todayDate)}`}
+              download={`pomi-backup-${todayDate}.xlsx`}
               className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-[14px] bg-[var(--pomi-success)] hover:bg-[var(--pomi-success-hover)] text-white text-xs font-bold transition-colors"
             >
               <Download className="w-4 h-4" />
-              <span>دانلود فایل اکسل کامل (.xlsx)</span>
+              <span>دانلود فایل اکسل کامل ({todayDate})</span>
             </a>
 
             <input

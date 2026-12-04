@@ -88,13 +88,16 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
   );
   const [draftNote, setDraftNote] = useState<string>(() => savedBudget?.note ?? '');
   const [editingWeekRef, setEditingWeekRef] = useState(selectedWeekId);
+  const [syncedBudgetAtRef, setSyncedBudgetAtRef] = useState(savedBudget?.updatedAt ?? '');
 
   // Draft string states so direct typing in budget/day inputs handles empty & Persian/English digits smoothly
   const [budgetInputDrafts, setBudgetInputDrafts] = useState<Record<string, string>>({});
   const [cellInputDrafts, setCellInputDrafts] = useState<Record<string, string>>({});
 
-  if (editingWeekRef !== selectedWeekId) {
+  const currentBudgetUpdatedAt = savedBudget?.updatedAt ?? '';
+  if (editingWeekRef !== selectedWeekId || syncedBudgetAtRef !== currentBudgetUpdatedAt) {
     setEditingWeekRef(selectedWeekId);
+    setSyncedBudgetAtRef(currentBudgetUpdatedAt);
     setDraftAllocations(weeklyBudgets[selectedWeekId]?.allocations ?? {});
     setDraftNote(weeklyBudgets[selectedWeekId]?.note ?? '');
     setBudgetInputDrafts({});
