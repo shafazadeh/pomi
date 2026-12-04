@@ -1,0 +1,201 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-sans: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+    /* Brand & Semantic Design Tokens (Light) */
+    --pomi-primary: #FF6347;
+    --pomi-primary-hover: #EA5238;
+    --pomi-primary-active: #D8442B;
+    --pomi-primary-foreground: #FFFFFF;
+    --pomi-secondary: #FF9B85;
+
+    --pomi-success: #65A875;
+    --pomi-success-hover: #539363;
+    --pomi-success-soft: #EAF5ED;
+    --pomi-success-text: #2F683E;
+
+    --pomi-warning: #D99B26;
+    --pomi-warning-soft: #FDF3DF;
+    --pomi-warning-text: #855809;
+
+    /* Distinct error tone separate from Tomato brand primary */
+    --pomi-error: #C84040;
+    --pomi-error-soft: #FCECEC;
+    --pomi-error-text: #8F2424;
+
+    --pomi-bg: #FFF8F3;
+    --pomi-surface: #FFFFFF;
+    --pomi-surface-muted: #FFF1EA;
+    --pomi-accent-surface: #FFE9E2;
+
+    --pomi-text: #292D32;
+    --pomi-text-secondary: #746B66;
+    --pomi-text-muted: #9A8F89;
+
+    --pomi-border: #F0E1D8;
+    --pomi-border-strong: #E3CBC0;
+    --pomi-focus-ring: #FF6347;
+
+    --pomi-shadow-sm: 0 2px 10px -2px rgba(116, 107, 102, 0.08);
+    --pomi-shadow-card: 0 8px 28px -8px rgba(116, 107, 102, 0.10);
+  }
+
+  .dark {
+    --pomi-primary: #FF6347;
+    --pomi-primary-hover: #FF7860;
+    --pomi-primary-active: #E85237;
+    --pomi-primary-foreground: #FFFFFF;
+    --pomi-secondary: #FF9B85;
+
+    --pomi-success: #65A875;
+    --pomi-success-hover: #76B886;
+    --pomi-success-soft: #1E3123;
+    --pomi-success-text: #98D4A6;
+
+    --pomi-warning: #E3AA3B;
+    --pomi-warning-soft: #312716;
+    --pomi-warning-text: #F2C977;
+
+    --pomi-error: #E06666;
+    --pomi-error-soft: #361E1E;
+    --pomi-error-text: #F5A3A3;
+
+    --pomi-bg: #191716;
+    --pomi-surface: #252220;
+    --pomi-surface-muted: #2E2A27;
+    --pomi-accent-surface: #3A2520;
+
+    --pomi-text: #F5EFEA;
+    --pomi-text-secondary: #B4A8A1;
+    --pomi-text-muted: #8C807A;
+
+    --pomi-border: #38322E;
+    --pomi-border-strong: #4A423D;
+    --pomi-focus-ring: #FF9B85;
+
+    --pomi-shadow-sm: 0 2px 10px -2px rgba(0, 0, 0, 0.25);
+    --pomi-shadow-card: 0 10px 30px -10px rgba(0, 0, 0, 0.35);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: var(--pomi-bg);
+    color: var(--pomi-text);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "tnum" 1;
+    background-color: var(--pomi-bg);
+    color: var(--pomi-text);
+    transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--pomi-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle Pomi UI surfaces and transitions */
+.pomi-card {
+  background-color: var(--pomi-surface);
+  border: 1px solid var(--pomi-border);
+  border-radius: 20px;
+  box-shadow: var(--pomi-shadow-card);
+  transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pomi-btn-primary {
+  background-color: var(--pomi-primary);
+  color: var(--pomi-primary-foreground);
+  border-radius: 14px;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+}
+
+.pomi-btn-primary:hover:not(:disabled) {
+  background-color: var(--pomi-primary-hover);
+}
+
+.pomi-btn-primary:active:not(:disabled) {
+  background-color: var(--pomi-primary-active);
+  transform: scale(0.985);
+}
+
+.pomi-btn-secondary {
+  background-color: var(--pomi-surface);
+  color: var(--pomi-text);
+  border: 1px solid var(--pomi-border);
+  border-radius: 14px;
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pomi-btn-secondary:hover:not(:disabled) {
+  background-color: var(--pomi-surface-muted);
+  border-color: var(--pomi-border-strong);
+}
+
+.pomi-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.pomi-input {
+  background-color: var(--pomi-surface-muted);
+  color: var(--pomi-text);
+  border: 1px solid var(--pomi-border);
+  border-radius: 14px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.pomi-input::placeholder {
+  color: var(--pomi-text-muted);
+}
+
+.pomi-input:focus {
+  border-color: var(--pomi-primary);
+  background-color: var(--pomi-surface);
+}
+
+@keyframes pomiFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pomi-enter {
+  animation: pomiFadeSlide 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

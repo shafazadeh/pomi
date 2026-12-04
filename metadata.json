@@ -1,0 +1,6 @@
+{
+  "name": "نوا — برنامه‌ریز پومودرو و تمرکز هفتگی",
+  "description": "اپلیکیشن پومودرو و بودجه‌بندی هفتگی مطالعه و پروژه با تقویم شمسی، ذخیره خودکار در فایل Markdown، خروجی اکسل و همگام‌سازی با Notion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
