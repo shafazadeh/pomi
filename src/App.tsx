@@ -85,7 +85,6 @@ export default function App() {
 		const t = setTimeout(() => setToast(null), 4500);
 		return () => clearTimeout(t);
 	}, [toast]);
-	console.log('hi');
 	// Apply Tailwind dark class on <html>
 	useEffect(() => {
 		const root = document.documentElement;
@@ -562,10 +561,7 @@ export default function App() {
 			if (data.importedCategories > 0 && summaryParts.length === 0) {
 				summaryParts.push('دسته‌بندی‌ها و آیتم‌ها');
 			}
-			showToast(
-				'success',
-				`${summaryParts.join(' و ')} از فایل اکسل بازیابی شد.`
-			);
+			showToast('success', `${summaryParts.join(' و ')} از فایل اکسل بازیابی شد.`);
 		} else {
 			const err = (await res.json()) as { error?: string };
 			showToast('error', err.error || 'خطا در ورود فایل اکسل.');
