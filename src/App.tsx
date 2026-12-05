@@ -85,7 +85,6 @@ export default function App() {
 		const t = setTimeout(() => setToast(null), 4500);
 		return () => clearTimeout(t);
 	}, [toast]);
-	console.log('hi');
 	// Apply Tailwind dark class on <html>
 	useEffect(() => {
 		const root = document.documentElement;
