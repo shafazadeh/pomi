@@ -200,6 +200,7 @@ export default function App() {
 	}, [dailyRecords, selectedDate]);
 
 	// Persist daily draft edits per date with lightweight debounce
+<<<<<<< HEAD
 	const pendingDailyDrafts = useRef(
 		new Map<string, { record: DailyRecord; timer: ReturnType<typeof setTimeout> }>()
 	);
@@ -238,6 +239,45 @@ export default function App() {
 		dailyDraftRequests.current.set(date, request);
 		return request;
 	}, []);
+=======
+	const pendingDailyDrafts = useRef(new Map<string, { record: DailyRecord; timer: ReturnType<typeof setTimeout> }>());
+	const dailyDraftRequests = useRef(new Map<string, Promise<void>>());
+
+	const flushDailyDraft = useCallback((date: string) => {
+		const previousRequest = dailyDraftRequests.current.get(date);
+		const draft = pendingDailyDrafts.current.get(date);
+		if (!draft) return previousRequest;
+
+		clearTimeout(draft.timer);
+		pendingDailyDrafts.current.delete(date);
+		const request = Promise.resolve(previousRequest).catch(() => undefined).then(async () => {
+			const response = await fetch(`/api/days/${encodeURIComponent(date)}`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(draft.record),
+			});
+			if (!response.ok) throw new Error(`Could not save daily plan for ${date}`);
+		}).catch((error: unknown) => {
+			if (dailyDraftRequests.current.get(date) === request && !pendingDailyDrafts.current.has(date)) {
+				pendingDailyDrafts.current.set(date, draft);
+			}
+			throw error;
+		}).finally(() => {
+			if (dailyDraftRequests.current.get(date) === request) dailyDraftRequests.current.delete(date);
+		});
+		dailyDraftRequests.current.set(date, request);
+		return request;
+	}, []);
+
+	const handleUpdateDailyRecord = useCallback((updated: DailyRecord) => {
+		setDailyRecords((prev) => ({ ...prev, [updated.date]: updated }));
+		clearTimeout(pendingDailyDrafts.current.get(updated.date)?.timer);
+		const timer = setTimeout(() => {
+			void flushDailyDraft(updated.date)?.catch(() => undefined);
+		}, 350);
+		pendingDailyDrafts.current.set(updated.date, { record: updated, timer });
+	}, [flushDailyDraft]);
+>>>>>>> eaf0e2a (fix notion)
 
 	const handleUpdateDailyRecord = useCallback(
 		(updated: DailyRecord) => {
