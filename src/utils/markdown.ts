@@ -7,49 +7,63 @@ import type {
 } from '../types/pomodoro.ts';
 import { formatMinutesFa, getJalaliInfoFromIso, toPersianDigits } from './jalali.ts';
 
+export function summarizeDailyBlocks(
+  blocks: DailyRecord['blocks'],
+  catMap: ReadonlyMap<string, Category>,
+  groupMap: ReadonlyMap<string, CategoryGroup>
+) {
+  let totalPlannedMinutes = 0;
+  let totalCompletedBlocks = 0;
+  let totalFocusMinutes = 0;
+  const summaryMap = new Map<string, MarkdownCategorySummary>();
+
+  for (const block of blocks) {
+    const cat = catMap.get(block.categoryId);
+    const group = cat ? groupMap.get(cat.groupId) : undefined;
+    const groupName = group?.name ?? 'دسته‌بندی‌نشده';
+    const categoryName = cat?.name ?? block.categoryId;
+    const key = `${groupName}::${categoryName}`;
+    const minutes = block.durationMinutes || 25;
+    const existing = summaryMap.get(key) ?? {
+      groupName,
+      categoryName,
+      plannedBlocks: 0,
+      completedBlocks: 0,
+      focusMinutes: 0,
+    };
+    existing.plannedBlocks += 1;
+    totalPlannedMinutes += minutes;
+    if (block.status === 'completed') {
+      existing.completedBlocks += 1;
+      existing.focusMinutes += minutes;
+      totalCompletedBlocks += 1;
+      totalFocusMinutes += minutes;
+    }
+    summaryMap.set(key, existing);
+  }
+  return {
+    totalPlannedBlocks: blocks.length,
+    totalPlannedMinutes,
+    totalCompletedBlocks,
+    totalFocusMinutes,
+    categories: Array.from(summaryMap.values()),
+  };
+}
+
 export function generateDailyMarkdown(
   record: DailyRecord,
   categories: Category[],
   groups: CategoryGroup[] = []
 ): string {
   const info = getJalaliInfoFromIso(record.date);
-  const groupMap = new Map<string, CategoryGroup>(groups.map((g) => [g.id, g]));
-  const catMap = new Map<string, Category>(categories.map((c) => [c.id, c]));
-
-  const totalPlanned = record.blocks.length;
-  const completedBlocks = record.blocks.filter((b) => b.status === 'completed');
-  const totalCompleted = completedBlocks.length;
-  const totalFocusMinutes = completedBlocks.reduce(
-    (sum, b) => sum + (b.durationMinutes || 25),
-    0
-  );
-
-  // Group by (groupName, itemName)
-  const summaryMap = new Map<
-    string,
-    { groupName: string; name: string; planned: number; completed: number; minutes: number }
-  >();
-
-  for (const block of record.blocks) {
-    const cat = catMap.get(block.categoryId);
-    const group = cat ? groupMap.get(cat.groupId) : undefined;
-    const groupName = group?.name ?? 'دسته‌بندی‌نشده';
-    const name = cat?.name ?? block.categoryId;
-    const key = `${groupName}::${name}`;
-    const existing = summaryMap.get(key) ?? {
-      groupName,
-      name,
-      planned: 0,
-      completed: 0,
-      minutes: 0,
-    };
-    existing.planned += 1;
-    if (block.status === 'completed') {
-      existing.completed += 1;
-      existing.minutes += block.durationMinutes || 25;
-    }
-    summaryMap.set(key, existing);
-  }
+  const groupMap = new Map(groups.map((g) => [g.id, g]));
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const {
+    totalPlannedBlocks: totalPlanned,
+    totalCompletedBlocks: totalCompleted,
+    totalFocusMinutes,
+    categories: summary,
+  } = summarizeDailyBlocks(record.blocks, catMap, groupMap);
 
   const savedAtIso = record.savedAt ?? new Date().toISOString();
 
@@ -86,12 +100,12 @@ export function generateDailyMarkdown(
   lines.push('| دسته‌بندی کلی | آیتم | بلوک برنامه‌ریزی‌شده | بلوک تکمیل‌شده | زمان تمرکز (دقیقه) |');
   lines.push('| --- | --- | --- | --- | --- |');
 
-  if (summaryMap.size === 0) {
+  if (summary.length === 0) {
     lines.push('| بدون دسته‌بندی | بدون بلوک | 0 | 0 | 0 |');
   } else {
-    for (const item of summaryMap.values()) {
+    for (const item of summary) {
       lines.push(
-        `| ${item.groupName.replace(/\|/g, '-')} | ${item.name.replace(/\|/g, '-')} | ${item.planned} | ${item.completed} | ${item.minutes} |`
+        `| ${item.groupName.replace(/\|/g, '-')} | ${item.categoryName.replace(/\|/g, '-')} | ${item.plannedBlocks} | ${item.completedBlocks} | ${item.focusMinutes} |`
       );
     }
   }

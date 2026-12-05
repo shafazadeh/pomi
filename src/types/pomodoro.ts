@@ -86,6 +86,7 @@ export interface WeeklyReportSummary {
     hasSavedFile: boolean;
     filename?: string;
     plannedBlocks: number;
+    plannedMinutes: number;
     completedBlocks: number;
     focusMinutes: number;
     categories: MarkdownCategorySummary[];

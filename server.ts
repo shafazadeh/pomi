@@ -33,6 +33,7 @@ import {
 import {
   generateDailyMarkdown,
   parseDailyMarkdown,
+  summarizeDailyBlocks,
 } from './src/utils/markdown.ts';
 
 const PORT = 3000;
@@ -419,7 +420,12 @@ function extractNotionTitle(obj: Record<string, unknown>): string {
   return 'صفحه بدون عنوان';
 }
 
-function buildWeeklyReport(weekId: string, store: AppStore, savedDays: ParsedMarkdownDay[]): WeeklyReportSummary {
+function buildWeeklyReport(
+  weekId: string,
+  store: AppStore,
+  savedDays: ParsedMarkdownDay[],
+  dailyRecords?: AppStore['dailyRecords']
+): WeeklyReportSummary {
   const weekDays = getJalaliWeekDays(weekId);
   const savedMap = new Map<string, ParsedMarkdownDay>();
   for (const d of savedDays) {
@@ -427,6 +433,7 @@ function buildWeeklyReport(weekId: string, store: AppStore, savedDays: ParsedMar
   }
 
   const groupMap = new Map<string, CategoryGroup>(store.groups.map((g) => [g.id, g]));
+  const catMap = new Map(store.categories.map((c) => [c.id, c]));
   const groupArchivedByName = new Map<string, boolean>(
     store.groups.map((g) => [g.name, Boolean(g.archived)])
   );
@@ -480,53 +487,52 @@ function buildWeeklyReport(weekId: string, store: AppStore, savedDays: ParsedMar
 
   for (const dayInfo of weekDays) {
     const saved = savedMap.get(dayInfo.isoJalali);
-    if (saved) {
-      totalPlannedBlocks += saved.totalPlannedBlocks;
-      totalCompletedBlocks += saved.totalCompletedBlocks;
-      totalFocusMinutes += saved.totalFocusMinutes;
+    const current = dailyRecords?.[dayInfo.isoJalali];
+    const live = current ? summarizeDailyBlocks(current.blocks, catMap, groupMap) : undefined;
+    const summary = live ?? saved;
+    const plannedBlocks = summary?.totalPlannedBlocks ?? 0;
+    const completedBlocks = summary?.totalCompletedBlocks ?? 0;
+    const focusMinutes = summary?.totalFocusMinutes ?? 0;
+    const categories = summary?.categories ?? [];
+    const archivedMinutes = (saved?.blocks.reduce((sum, block) => sum + block.durationMinutes, 0) ?? 0)
+      + Math.max(0, (saved?.totalPlannedBlocks ?? 0) - (saved?.blocks.length ?? 0)) * 25;
+    const plannedMinutes = live?.totalPlannedMinutes ?? archivedMinutes;
 
-      for (const c of saved.categories) {
-        const gName = c.groupName || 'دسته‌بندی‌نشده';
-        const key = `${gName}::${c.categoryName}`;
-        const existing = aggMap.get(key) ?? {
-          groupName: gName,
-          categoryName: c.categoryName,
-          budgetBlocks: budgetByItemKey.get(key) ?? 0,
-          plannedBlocks: 0,
-          completedBlocks: 0,
-          focusMinutes: 0,
-          archived: itemArchivedByKey.get(key),
-        };
-        existing.plannedBlocks += c.plannedBlocks;
-        existing.completedBlocks += c.completedBlocks;
-        existing.focusMinutes += c.focusMinutes;
-        aggMap.set(key, existing);
-      }
+    totalPlannedBlocks += plannedBlocks;
+    totalCompletedBlocks += completedBlocks;
+    totalFocusMinutes += focusMinutes;
 
-      daysOut.push({
-        date: dayInfo.isoJalali,
-        weekdayName: dayInfo.weekdayName,
-        gDate: dayInfo.gDate,
-        hasSavedFile: true,
-        filename: saved.filename,
-        plannedBlocks: saved.totalPlannedBlocks,
-        completedBlocks: saved.totalCompletedBlocks,
-        focusMinutes: saved.totalFocusMinutes,
-        categories: saved.categories,
-        notionSyncedAt: saved.notionSyncedAt,
-      });
-    } else {
-      daysOut.push({
-        date: dayInfo.isoJalali,
-        weekdayName: dayInfo.weekdayName,
-        gDate: dayInfo.gDate,
-        hasSavedFile: false,
+    for (const c of categories) {
+      const gName = c.groupName || 'دسته‌بندی‌نشده';
+      const key = `${gName}::${c.categoryName}`;
+      const existing = aggMap.get(key) ?? {
+        groupName: gName,
+        categoryName: c.categoryName,
+        budgetBlocks: budgetByItemKey.get(key) ?? 0,
         plannedBlocks: 0,
         completedBlocks: 0,
         focusMinutes: 0,
-        categories: [],
-      });
+        archived: itemArchivedByKey.get(key),
+      };
+      existing.plannedBlocks += c.plannedBlocks;
+      existing.completedBlocks += c.completedBlocks;
+      existing.focusMinutes += c.focusMinutes;
+      aggMap.set(key, existing);
     }
+
+    daysOut.push({
+      date: dayInfo.isoJalali,
+      weekdayName: dayInfo.weekdayName,
+      gDate: dayInfo.gDate,
+      hasSavedFile: Boolean(saved),
+      filename: saved?.filename,
+      plannedBlocks,
+      plannedMinutes,
+      completedBlocks,
+      focusMinutes,
+      categories,
+      notionSyncedAt: saved?.notionSyncedAt,
+    });
   }
 
   const categoryTotals = Array.from(aggMap.values());
@@ -2416,9 +2422,10 @@ async function startServer(): Promise<void> {
 
     const store = readStore();
     const savedDays = readAllSavedMarkdownDays();
-    const report = buildWeeklyReport(weekId, store, savedDays);
+    const report = buildWeeklyReport(weekId, store, savedDays, store.dailyRecords);
     const rangeLabel = getWeekRangeLabelFa(weekId);
-    const pageTitle = `گزارش هفتگی ${rangeLabel} (${report.totalCompletedBlocks} بلوک / ${formatMinutesFa(report.totalFocusMinutes)})`;
+    const plannedMinutes = report.days.reduce((sum, day) => sum + day.plannedMinutes, 0);
+    const pageTitle = `گزارش هفتگی ${rangeLabel} (برنامه: ${report.totalPlannedBlocks} بلوک، تکمیل: ${report.totalCompletedBlocks} بلوک)`;
 
     const children: Array<Record<string, unknown>> = [
       {
@@ -2429,7 +2436,7 @@ async function startServer(): Promise<void> {
             {
               type: 'text',
               text: {
-                content: `بازه هفته (شنبه تا جمعه): ${rangeLabel} | مجموع تکمیل‌شده: ${report.totalCompletedBlocks} بلوک (${report.totalFocusMinutes} دقیقه)`,
+                content: `بازه هفته (شنبه تا جمعه): ${rangeLabel} | برنامه: ${report.totalPlannedBlocks} بلوک (${plannedMinutes} دقیقه) | انجام‌شده: ${report.totalCompletedBlocks} بلوک (${report.totalFocusMinutes} دقیقه)`,
               },
             },
           ],
@@ -2440,7 +2447,7 @@ async function startServer(): Promise<void> {
         object: 'block',
         type: 'heading_2',
         heading_2: {
-          rich_text: [{ type: 'text', text: { content: 'عملکرد بر اساس بودجه دسته‌بندی‌ها' } }],
+          rich_text: [{ type: 'text', text: { content: 'بودجه، برنامه و عملکرد به تفکیک دسته‌بندی' } }],
         },
       },
       ...report.categoryTotals.map((c) => ({
@@ -2451,7 +2458,7 @@ async function startServer(): Promise<void> {
             {
               type: 'text',
               text: {
-                content: `${c.groupName} / ${c.categoryName}: ${c.completedBlocks} بلوک انجام‌شده از بودجه ${c.budgetBlocks} بلوکی (${c.focusMinutes} دقیقه)`,
+                content: `${c.groupName} / ${c.categoryName}: بودجه ${c.budgetBlocks} بلوک | برنامه ${c.plannedBlocks} بلوک | انجام‌شده ${c.completedBlocks} بلوک (${c.focusMinutes} دقیقه)`,
               },
             },
           ],
@@ -2464,20 +2471,24 @@ async function startServer(): Promise<void> {
           rich_text: [{ type: 'text', text: { content: 'جزئیات روزهای هفته' } }],
         },
       },
-      ...report.days.map((d) => ({
-        object: 'block',
-        type: 'bulleted_list_item',
-        bulleted_list_item: {
-          rich_text: [
-            {
+      ...report.days.map((day) => {
+        const label = `${day.weekdayName} (${day.date})`;
+        const items = day.categories.map((c) => `${c.groupName} / ${c.categoryName} × ${c.plannedBlocks}`);
+        const details = items.length ? ` | ${items.join('، ')}` : '';
+        const content = day.plannedBlocks > 0 || day.completedBlocks > 0
+          ? `${label}: برنامه ${day.plannedBlocks} بلوک (${day.plannedMinutes} دقیقه) | انجام‌شده ${day.completedBlocks} بلوک (${day.focusMinutes} دقیقه)${details}`
+          : `${label}: بدون برنامه`;
+        return {
+          object: 'block',
+          type: 'bulleted_list_item',
+          bulleted_list_item: {
+            rich_text: (content.match(/.{1,900}/gsu) ?? []).map((chunk) => ({
               type: 'text',
-              text: {
-                content: `${d.weekdayName} (${d.date}): ${d.hasSavedFile ? `${d.completedBlocks} بلوک تکمیل‌شده (${d.focusMinutes} دقیقه)` : 'فایلی ذخیره نشده'}`,
-              },
-            },
-          ],
-        },
-      })),
+              text: { content: chunk },
+            })),
+          },
+        };
+      }),
     ];
 
     try {
