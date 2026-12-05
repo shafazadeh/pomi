@@ -52,6 +52,54 @@ interface AppStore {
   dailyRecords: Record<string, DailyRecord>;
 }
 
+interface ExcelBackup extends AppStore {
+  markdownByDate: Record<string, string>;
+}
+
+const EXCEL_BACKUP_SHEET = 'Pomi Backup v1';
+
+function readExcelBackup(sheet: XLSX.WorkSheet): ExcelBackup {
+  const rows = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1 });
+  if (rows.length === 0 || rows.some(([chunk]) => typeof chunk !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk))) {
+    throw new Error('Invalid Pomi backup data');
+  }
+  const backup = JSON.parse(
+    Buffer.from(rows.map(([chunk]) => chunk).join(''), 'base64').toString('utf8')
+  ) as ExcelBackup;
+
+  const isMap = (value: unknown) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+  if (
+    !Array.isArray(backup?.groups) || backup.groups.some((group) =>
+      typeof group?.id !== 'string' || typeof group.name !== 'string' || typeof group.color !== 'string'
+    ) ||
+    !Array.isArray(backup.categories) || backup.categories.some((category) =>
+      typeof category?.id !== 'string' || typeof category.name !== 'string' || typeof category.groupId !== 'string'
+    ) ||
+    !isMap(backup.weeklyBudgets) || Object.entries(backup.weeklyBudgets).some(([weekId, budget]) =>
+      !isValidJalaliDate(weekId) || budget?.weekId !== weekId || !isMap(budget.allocations) ||
+      Object.values(budget.allocations).some((count) => !Number.isInteger(count) || count < 0)
+    ) ||
+    !isMap(backup.dailyRecords) || Object.entries(backup.dailyRecords).some(([date, day]) =>
+      !isValidJalaliDate(date) || day?.date !== date || typeof day.dailyNote !== 'string' ||
+      !Array.isArray(day.blocks) || day.blocks.some((block) =>
+        typeof block?.id !== 'string' || typeof block.categoryId !== 'string' ||
+        !Number.isFinite(block.durationMinutes) || !['pending', 'completed'].includes(block.status)
+      )
+    ) ||
+    !isMap(backup.markdownByDate) || Object.entries(backup.markdownByDate).some(([date, markdown]) =>
+      !isValidJalaliDate(date) || typeof markdown !== 'string' ||
+      parseDailyMarkdown(markdown, `${date}.md`)?.date !== date
+    )
+  ) {
+    throw new Error('Invalid Pomi backup structure');
+  }
+  return backup;
+}
+
+function mergeById<T extends { id: string }>(current: T[], imported: T[]): T[] {
+  return [...new Map([...current, ...imported].map((item) => [item.id, item])).values()];
+}
+
 interface NotionSession {
   accessToken: string;
   mode: 'oauth' | 'token';
@@ -152,6 +200,117 @@ function readAllSavedMarkdownDays(): ParsedMarkdownDay[] {
     }
   }
   return days;
+}
+
+function importLegacyExcel(wb: XLSX.WorkBook, store: AppStore, markdownByDate: Map<string, string>) {
+  const dailySheet = wb.Sheets['گزارش روزانه'] ?? wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(dailySheet);
+  const groupByName = new Map<string, CategoryGroup>(store.groups.map((g) => [g.name, g]));
+  const catByKey = new Map<string, Category>();
+  for (const c of store.categories) {
+    const gName = store.groups.find((g) => g.id === c.groupId)?.name ?? 'عمومی';
+    catByKey.set(`${gName}::${c.name}`, c);
+  }
+  const palette = ['#DC2626', '#0D9488', '#D97706', '#BE185D', '#2563EB', '#7C3AED'];
+  const ensureCategory = (groupName: string, itemName: string): Category => {
+    let group = groupByName.get(groupName);
+    if (!group) {
+      group = {
+        id: `grp-${crypto.randomUUID().slice(0, 8)}`,
+        name: groupName,
+        color: palette[store.groups.length % palette.length],
+      };
+      store.groups.push(group);
+      groupByName.set(groupName, group);
+    }
+    const key = `${groupName}::${itemName}`;
+    let category = catByKey.get(key);
+    if (!category) {
+      category = {
+        id: `cat-${crypto.randomUUID().slice(0, 8)}`,
+        groupId: group.id,
+        name: itemName,
+      };
+      store.categories.push(category);
+      catByKey.set(key, category);
+    }
+    return category;
+  };
+
+  const budgetSheet = wb.Sheets['بودجه هفتگی'];
+  const importedWeeks = new Set<string>();
+  if (budgetSheet) {
+    for (const row of XLSX.utils.sheet_to_json<Record<string, unknown>>(budgetSheet)) {
+      const weekId = String(row['شناسه هفته (شنبه)'] ?? '').trim();
+      const itemName = String(row['آیتم'] ?? '').trim();
+      const count = Number(row['بودجه هفتگی (بلوک ۲۵دقیقه‌ای)']);
+      if (!isValidJalaliDate(weekId) || !itemName || itemName === '-' || !Number.isInteger(count) || count < 1 || count > 200) continue;
+      const groupName = String(row['دسته‌بندی کلی'] ?? '').trim() || 'عمومی';
+      const category = ensureCategory(groupName, itemName);
+      const budget = store.weeklyBudgets[weekId] ?? { weekId, allocations: {} };
+      budget.allocations[category.id] = count;
+      budget.updatedAt = new Date().toISOString();
+      store.weeklyBudgets[weekId] = budget;
+      importedWeeks.add(weekId);
+    }
+  }
+
+  let importedDays = 0;
+  const rowsByDate = new Map<string, Array<Record<string, unknown>>>();
+  for (const row of rows) {
+    const dateStr = String(row['تاریخ شمسی'] || '').trim();
+    if (!isValidJalaliDate(dateStr)) continue;
+    const arr = rowsByDate.get(dateStr) ?? [];
+    arr.push(row);
+    rowsByDate.set(dateStr, arr);
+  }
+
+  for (const [dateStr, dayRows] of rowsByDate.entries()) {
+    const info = getJalaliInfoFromIso(dateStr);
+    const blocks: DailyRecord['blocks'] = [];
+    let note = '';
+
+    for (const row of dayRows) {
+      if (typeof row['یادداشت'] === 'string' && row['یادداشت'].trim()) {
+        note = row['یادداشت'].trim();
+      }
+      const groupName = String(row['دسته‌بندی کلی'] || row['نوع'] || '').trim() || 'عمومی';
+      const itemName = String(row['آیتم'] || row['دسته‌بندی'] || '').trim();
+      if (!itemName || itemName === '-') continue;
+      const cat = ensureCategory(groupName, itemName);
+
+      const planned = Math.max(0, Math.min(40, Number(row['بلوک برنامه‌ریزی‌شده']) || 0));
+      const completed = Math.max(0, Math.min(planned, Number(row['بلوک تکمیل‌شده']) || 0));
+
+      for (let i = 0; i < planned; i += 1) {
+        blocks.push({
+          id: `blk-${crypto.randomUUID().slice(0, 8)}`,
+          categoryId: cat.id,
+          durationMinutes: 25,
+          status: i < completed ? 'completed' : 'pending',
+          completedAt: i < completed ? 'واردشده از اکسل' : undefined,
+        });
+      }
+    }
+
+    if (blocks.length > 0 || note || dayRows.some((row) => row['آیتم'] === '-')) {
+      const record: DailyRecord = {
+        date: dateStr,
+        weekId: info.weekId,
+        gDate: info.gDate,
+        weekdayName: info.weekdayName,
+        blocks,
+        dailyNote: note,
+        savedAt: new Date().toISOString(),
+        markdownFilename: `${dateStr}.md`,
+      };
+      store.dailyRecords[dateStr] = record;
+      markdownByDate.set(dateStr, generateDailyMarkdown(record, store.categories, store.groups));
+      importedDays += 1;
+    }
+  }
+
+  return { importedDays, importedBudgets: importedWeeks.size };
 }
 
 function parseCookies(req: Request): Record<string, string> {
@@ -1248,6 +1407,15 @@ async function startServer(): Promise<void> {
     XLSX.utils.book_append_sheet(wb, wsTotals, 'مجموع دسته‌بندی‌ها');
     XLSX.utils.book_append_sheet(wb, wsMonthly, 'گزارش ماهانه شمسی');
 
+    const backup: ExcelBackup = {
+      ...store,
+      markdownByDate: Object.fromEntries(savedDays.map((day) => [day.date, day.rawMarkdown])),
+    };
+    // Base64 chunks stay below Excel's per-cell text limit without splitting Unicode.
+    const chunks = Buffer.from(JSON.stringify(backup), 'utf8').toString('base64').match(/.{1,16000}/g) ?? [];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(chunks.map((chunk) => [chunk])), EXCEL_BACKUP_SHEET);
+    XLSX.utils.book_set_sheet_visibility(wb, EXCEL_BACKUP_SHEET, 1);
+
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     res.setHeader(
       'Content-Type',
@@ -1274,106 +1442,44 @@ async function startServer(): Promise<void> {
         return;
       }
 
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(wb.Sheets[sheetName]);
       const store = readStore();
-      const groupByName = new Map<string, CategoryGroup>(store.groups.map((g) => [g.name, g]));
-      const catByKey = new Map<string, Category>();
-      for (const c of store.categories) {
-        const gName = store.groups.find((g) => g.id === c.groupId)?.name ?? 'عمومی';
-        catByKey.set(`${gName}::${c.name}`, c);
-      }
-      const palette = ['#DC2626', '#0D9488', '#D97706', '#BE185D', '#2563EB', '#7C3AED'];
+      const markdownByDate = new Map<string, string>();
       let importedDays = 0;
-
-      const rowsByDate = new Map<string, Array<Record<string, unknown>>>();
-      for (const row of rows) {
-        const dateStr = String(row['تاریخ شمسی'] || '').trim();
-        if (!isValidJalaliDate(dateStr)) continue;
-        const arr = rowsByDate.get(dateStr) ?? [];
-        arr.push(row);
-        rowsByDate.set(dateStr, arr);
+      let importedBudgets = 0;
+      let importedCategories = 0;
+      const backupSheet = wb.Sheets[EXCEL_BACKUP_SHEET];
+      if (backupSheet) {
+        const backup = readExcelBackup(backupSheet);
+        store.groups = mergeById(store.groups, backup.groups);
+        store.categories = mergeById(store.categories, backup.categories);
+        store.weeklyBudgets = { ...store.weeklyBudgets, ...backup.weeklyBudgets };
+        store.dailyRecords = { ...store.dailyRecords, ...backup.dailyRecords };
+        for (const [date, markdown] of Object.entries(backup.markdownByDate)) {
+          markdownByDate.set(date, markdown);
+        }
+        importedDays = new Set([...Object.keys(backup.dailyRecords), ...markdownByDate.keys()]).size;
+        importedBudgets = Object.keys(backup.weeklyBudgets).length;
+        importedCategories = backup.groups.length + backup.categories.length;
+      } else {
+        const imported = importLegacyExcel(wb, store, markdownByDate);
+        importedDays = imported.importedDays;
+        importedBudgets = imported.importedBudgets;
       }
 
-      for (const [dateStr, dayRows] of rowsByDate.entries()) {
-        const info = getJalaliInfoFromIso(dateStr);
-        const blocks: DailyRecord['blocks'] = [];
-        let note = '';
-
-        for (const row of dayRows) {
-          const groupName = String(row['دسته‌بندی کلی'] || row['نوع'] || 'عمومی').trim();
-          const itemName = String(row['آیتم'] || row['دسته‌بندی'] || '').trim();
-          if (!itemName || itemName === '-') continue;
-
-          let group = groupByName.get(groupName);
-          if (!group) {
-            group = {
-              id: `grp-${crypto.randomUUID().slice(0, 8)}`,
-              name: groupName,
-              color: palette[store.groups.length % palette.length],
-            };
-            store.groups.push(group);
-            groupByName.set(groupName, group);
-          }
-
-          const key = `${groupName}::${itemName}`;
-          let cat = catByKey.get(key);
-          if (!cat) {
-            cat = {
-              id: `cat-${crypto.randomUUID().slice(0, 8)}`,
-              groupId: group.id,
-              name: itemName,
-            };
-            store.categories.push(cat);
-            catByKey.set(key, cat);
-          }
-
-          const planned = Math.max(0, Math.min(40, Number(row['بلوک برنامه‌ریزی‌شده']) || 0));
-          const completed = Math.max(0, Math.min(planned, Number(row['بلوک تکمیل‌شده']) || 0));
-
-          for (let i = 0; i < planned; i += 1) {
-            blocks.push({
-              id: `blk-${crypto.randomUUID().slice(0, 8)}`,
-              categoryId: cat.id,
-              durationMinutes: 25,
-              status: i < completed ? 'completed' : 'pending',
-              completedAt: i < completed ? 'واردشده از اکسل' : undefined,
-            });
-          }
-          if (typeof row['یادداشت'] === 'string' && row['یادداشت'].trim()) {
-            note = row['یادداشت'].trim();
-          }
-        }
-
-        if (blocks.length > 0) {
-          const record: DailyRecord = {
-            date: dateStr,
-            weekId: info.weekId,
-            gDate: info.gDate,
-            weekdayName: info.weekdayName,
-            blocks,
-            dailyNote: note,
-            savedAt: new Date().toISOString(),
-            markdownFilename: `${dateStr}.md`,
-          };
-          store.dailyRecords[dateStr] = record;
-          const mdPath = resolveDailyMarkdownPath(dateStr);
-          if (mdPath) {
-            fs.writeFileSync(
-              mdPath,
-              generateDailyMarkdown(record, store.categories, store.groups),
-              'utf8'
-            );
-          }
-          importedDays += 1;
-        }
+      if (importedDays + importedBudgets + importedCategories === 0) {
+        res.status(400).json({ error: 'فایل اکسل روز، بودجه یا دسته‌بندی قابل بازیابی ندارد.' });
+        return;
       }
-
+      for (const [date, markdown] of markdownByDate) {
+        const mdPath = resolveDailyMarkdownPath(date);
+        if (mdPath) fs.writeFileSync(mdPath, markdown, 'utf8');
+      }
       writeStore(store);
       res.json({
         importedDays,
-        groups: store.groups,
-        categories: store.categories,
-        dailyRecords: store.dailyRecords,
+        importedBudgets,
+        importedCategories,
+        ...store,
         savedFiles: readAllSavedMarkdownDays(),
       });
     } catch {

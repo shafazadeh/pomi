@@ -531,14 +531,15 @@ export default function App() {
 		if (res.ok) {
 			const data = (await res.json()) as {
 				importedDays: number;
-				importedBudgets?: number;
+				importedBudgets: number;
+				importedCategories: number;
 				groups: CategoryGroup[];
 				categories: Category[];
-				weeklyBudgets?: Record<string, WeeklyBudget>;
+				weeklyBudgets: Record<string, WeeklyBudget>;
 				dailyRecords: Record<string, DailyRecord>;
 				savedFiles: ParsedMarkdownDay[];
 			};
-			const nextBudgets = data.weeklyBudgets ?? {};
+			const nextBudgets = data.weeklyBudgets;
 			setGroups(data.groups ?? []);
 			setCategories(data.categories ?? []);
 			setWeeklyBudgets(nextBudgets);
@@ -551,17 +552,19 @@ export default function App() {
 				setSelectedWeekId(importedWeekIds[importedWeekIds.length - 1]);
 			}
 
-			const budgetsCount = data.importedBudgets ?? 0;
 			const summaryParts: string[] = [];
-			if ((data.importedDays ?? 0) > 0) {
+			if (data.importedDays > 0) {
 				summaryParts.push(`${data.importedDays} روز`);
 			}
-			if (budgetsCount > 0) {
-				summaryParts.push(`بودجه ${budgetsCount} هفته`);
+			if (data.importedBudgets > 0) {
+				summaryParts.push(`بودجه ${data.importedBudgets} هفته`);
+			}
+			if (data.importedCategories > 0 && summaryParts.length === 0) {
+				summaryParts.push('دسته‌بندی‌ها و آیتم‌ها');
 			}
 			showToast(
 				'success',
-				`${summaryParts.join(' و ') || 'اطلاعات'} از فایل اکسل با موفقیت همگام‌سازی و ذخیره شد.`
+				`${summaryParts.join(' و ')} از فایل اکسل بازیابی شد.`
 			);
 		} else {
 			const err = (await res.json()) as { error?: string };
