@@ -2557,7 +2557,7 @@ async function startServer(): Promise<void> {
   });
 
   // Vite middleware in development, static files in production
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && !process.argv.includes('--production')) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
