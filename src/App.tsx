@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Moon, Save, Sun, X } from 'lucide-react';
 import { FilesAndNotionView } from './components/FilesAndNotionView.tsx';
+import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PomiBrandIcon } from './components/PomiMascot.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { TodayFocusView, type TimerMode } from './components/TodayFocusView.tsx';
 import { WeeklyBudgetView } from './components/WeeklyBudgetView.tsx';
 import { WeeklyReportView } from './components/WeeklyReportView.tsx';
@@ -85,7 +87,7 @@ export default function App() {
 		const t = setTimeout(() => setToast(null), 4500);
 		return () => clearTimeout(t);
 	}, [toast]);
-	console.log('dsfsdf');
+
 	// Apply Tailwind dark class on <html>
 	useEffect(() => {
 		const root = document.documentElement;
@@ -900,18 +902,21 @@ export default function App() {
 						</span>
 					</div>
 
-					<button
-						type='button'
-						onClick={() => setIsDark((d) => !d)}
-						className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap'
-					>
-						{isDark ? (
-							<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
-						) : (
-							<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
-						)}
-						<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
-					</button>
+					<div className='flex items-center gap-2'>
+						<PWAInstallButton />
+						<button
+							type='button'
+							onClick={() => setIsDark((d) => !d)}
+							className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap'
+						>
+							{isDark ? (
+								<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
+							) : (
+								<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
+							)}
+							<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
+						</button>
+					</div>
 				</div>
 			</div>
 
@@ -1083,6 +1088,7 @@ export default function App() {
 					</>
 				)}
 			</main>
+			<OfflineIndicator />
 		</div>
 	);
 }
