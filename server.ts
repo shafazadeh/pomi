@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
@@ -36,11 +37,46 @@ import {
   summarizeDailyBlocks,
 } from './src/utils/markdown.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.resolve(ROOT_DIR, 'data');
-const DAILY_DIR = path.resolve(DATA_DIR, 'daily');
-const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
+const userContext = new AsyncLocalStorage<string>();
+const USERS_DIR = path.resolve(DATA_DIR, 'users');
+const ACCOUNTS_PATH = path.resolve(DATA_DIR, 'accounts.json');
+const sessions = new Map<string, { userId: string; expiresAt: number }>();
+const loginAttempts = new Map<string, { count: number; until: number }>();
+const SESSION_COOKIE = 'pomi_session';
+type Account = { id: string; username: string; phone: string; salt: string; passwordHash: string };
+
+function userPaths() {
+  const userId = userContext.getStore();
+  if (!userId) throw new Error('User context required');
+  const directory = path.join(USERS_DIR, userId);
+  return { directory, daily: path.join(directory, 'daily'), store: path.join(directory, 'store.json') };
+}
+
+function readAccounts(): Account[] {
+  if (!fs.existsSync(ACCOUNTS_PATH)) return [];
+  const accounts: unknown = JSON.parse(fs.readFileSync(ACCOUNTS_PATH, 'utf8'));
+  if (!Array.isArray(accounts)) throw new Error('Invalid accounts file');
+  return accounts as Account[];
+}
+
+function currentUser(req: Request): string | undefined {
+  const sid = parseCookies(req)[SESSION_COOKIE];
+  const session = sid && sessions.get(sid);
+  if (!session) return undefined;
+  if (session.expiresAt <= Date.now()) { sessions.delete(sid); return undefined; }
+  return session.userId;
+}
+
+function setSession(req: Request, res: Response, userId: string): void {
+  const old = parseCookies(req)[SESSION_COOKIE];
+  if (old) sessions.delete(old);
+  const sid = crypto.randomBytes(32).toString('hex');
+  sessions.set(sid, { userId, expiresAt: Date.now() + 7 * 86400000 });
+  res.cookie(SESSION_COOKIE, sid, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', maxAge: 7 * 86400000 });
+}
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
@@ -102,6 +138,7 @@ function mergeById<T extends { id: string }>(current: T[], imported: T[]): T[] {
 }
 
 interface NotionSession {
+  userId: string;
   accessToken: string;
   mode: 'oauth' | 'token';
   workspaceName?: string;
@@ -113,19 +150,21 @@ interface NotionSession {
 }
 
 const notionSessions = new Map<string, NotionSession>();
-const oauthPendingStates = new Map<string, number>();
+const oauthPendingStates = new Map<string, { expiresAt: number; userId: string }>();
 
 function ensureDataDirs(): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  if (!fs.existsSync(DAILY_DIR)) {
-    fs.mkdirSync(DAILY_DIR, { recursive: true });
+  const userId = userContext.getStore();
+  if (userId) {
+    fs.mkdirSync(userPaths().daily, { recursive: true });
   }
 }
 
 function readStore(): AppStore {
   ensureDataDirs();
+  const STORE_PATH = userPaths().store;
   if (!fs.existsSync(STORE_PATH)) {
     const initial: AppStore = {
       groups: [],
@@ -161,6 +200,7 @@ function readStore(): AppStore {
 
 function writeStore(store: AppStore): void {
   ensureDataDirs();
+  const STORE_PATH = userPaths().store;
   fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
 }
 
@@ -175,6 +215,7 @@ function isValidJalaliDate(date: string): boolean {
 }
 
 function resolveDailyMarkdownPath(date: string): string | null {
+  const DAILY_DIR = userPaths().daily;
   if (!isValidJalaliDate(date)) return null;
   const resolved = path.resolve(DAILY_DIR, `${date}.md`);
   if (!resolved.startsWith(DAILY_DIR + path.sep)) {
@@ -185,6 +226,7 @@ function resolveDailyMarkdownPath(date: string): string | null {
 
 function readAllSavedMarkdownDays(): ParsedMarkdownDay[] {
   ensureDataDirs();
+  const DAILY_DIR = userPaths().daily;
   const files = fs.readdirSync(DAILY_DIR).filter((f) => f.endsWith('.md')).sort();
   const days: ParsedMarkdownDay[] = [];
   for (const filename of files) {
@@ -341,7 +383,8 @@ function getNotionSessionId(req: Request): string | undefined {
 function getNotionSession(req: Request): NotionSession | undefined {
   const sid = getNotionSessionId(req);
   if (!sid) return undefined;
-  return notionSessions.get(sid);
+  const session = notionSessions.get(sid);
+  return session?.userId === currentUser(req) ? session : undefined;
 }
 
 function setNotionSessionCookie(res: Response, sid: string): void {
@@ -591,6 +634,94 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
+  app.use((req, res, next) => {
+    let pathname: string;
+    try { pathname = decodeURIComponent(req.path).replace(/\\/g, '/'); } catch { res.sendStatus(400); return; }
+    if (pathname.split('/').some((segment) => segment === 'data' || segment === '.git') || pathname.startsWith('/@fs/')) {
+      res.sendStatus(404);
+      return;
+    }
+    next();
+  });
+
+  app.use((req, res, next) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      const origin = req.headers.origin;
+      const host = req.headers.host;
+      if (req.headers['sec-fetch-site'] === 'cross-site' || (origin && (!host || (() => {
+        try { return new URL(origin).host !== host; } catch { return true; }
+      })()))) {
+        res.status(403).json({ error: 'درخواست نامعتبر است.' });
+        return;
+      }
+    }
+    next();
+  });
+
+  app.get('/api/auth/session', (req, res) => {
+    const userId = currentUser(req);
+    const account = userId && readAccounts().find((item) => item.id === userId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ user: account ? { username: account.username, phone: account.phone } : null });
+  });
+
+  app.post(['/api/auth/login', '/api/auth/register'], (req, res) => {
+    const key = req.ip || 'unknown';
+    const attempt = loginAttempts.get(key);
+    if (attempt && attempt.until > Date.now() && attempt.count >= 10) {
+      res.status(429).json({ error: 'تعداد تلاش‌ها زیاد است؛ چند دقیقه دیگر دوباره تلاش کنید.' });
+      return;
+    }
+    loginAttempts.set(key, { count: attempt && attempt.until > Date.now() ? attempt.count + 1 : 1, until: attempt && attempt.until > Date.now() ? attempt.until : Date.now() + 15 * 60000 });
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().replace(/[۰-۹٠-٩]/g, (digit: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) >= 0 ? '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit) : '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))).replace(/[\s-]/g, '') : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const accounts = readAccounts();
+    if (req.path.endsWith('/register')) {
+      if (!/^[a-z0-9_]{3,32}$/.test(username) || !/^09\d{9}$/.test(phone) || password.length < 8 || password.length > 128) {
+        res.status(400).json({ error: 'نام کاربری باید ۳ تا ۳۲ حرف انگلیسی، عدد یا زیرخط باشد؛ شماره موبایل و رمز حداقل ۸ کاراکتری را بررسی کنید.' });
+        return;
+      }
+      if (accounts.some((item) => item.username === username || item.phone === phone)) {
+        res.status(409).json({ error: 'نام کاربری یا شماره موبایل قبلاً ثبت شده است.' });
+        return;
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const account: Account = { id: crypto.randomUUID(), username, phone, salt, passwordHash: crypto.scryptSync(password, salt, 64).toString('hex') };
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(ACCOUNTS_PATH, JSON.stringify([...accounts, account], null, 2), { mode: 0o600 });
+      setSession(req, res, account.id);
+      loginAttempts.delete(key);
+      res.json({ user: { username, phone } });
+      return;
+    }
+    const account = accounts.find((item) => item.username === username);
+    const hash = crypto.scryptSync(password.slice(0, 128), account?.salt || '00000000000000000000000000000000', 64);
+    if (!account || password.length > 128 || !crypto.timingSafeEqual(hash, Buffer.from(account.passwordHash, 'hex'))) {
+      res.status(401).json({ error: 'نام کاربری یا رمز عبور نادرست است.' });
+      return;
+    }
+    setSession(req, res, account.id);
+    loginAttempts.delete(key);
+    res.json({ user: { username: account.username, phone: account.phone } });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const sid = parseCookies(req)[SESSION_COOKIE];
+    if (sid) sessions.delete(sid);
+    const notionSid = getNotionSessionId(req);
+    if (notionSid) notionSessions.delete(notionSid);
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    clearNotionSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.use(['/api', '/auth/notion'], (req, res, next) => {
+    const userId = currentUser(req);
+    if (!userId) { res.status(401).json({ error: 'ابتدا وارد حساب خود شوید.' }); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    userContext.run(userId, next);
+  });
 
   // Get full persisted application state + list of saved markdown files
   app.get('/api/state', (_req: Request, res: Response) => {
@@ -1501,7 +1632,7 @@ async function startServer(): Promise<void> {
     const oauthConfigured = Boolean(
       process.env.NOTION_CLIENT_ID && process.env.NOTION_CLIENT_SECRET
     );
-    const envTokenConfigured = Boolean(process.env.NOTION_INTEGRATION_TOKEN?.trim());
+    const envTokenConfigured = false;
     const session = getNotionSession(req);
     const status: NotionStatus = session
       ? {
@@ -1536,7 +1667,7 @@ async function startServer(): Promise<void> {
     const appUrl = getAppBaseUrl(req);
     const redirectUri = `${appUrl}/auth/notion/callback`;
     const state = crypto.randomBytes(24).toString('hex');
-    oauthPendingStates.set(state, Date.now() + 10 * 60 * 1000);
+    oauthPendingStates.set(state, { expiresAt: Date.now() + 10 * 60 * 1000, userId: currentUser(req)! });
 
     const params = new URLSearchParams({
       client_id: clientId,
@@ -1567,9 +1698,9 @@ async function startServer(): Promise<void> {
       return;
     }
 
-    const expiresAt = oauthPendingStates.get(state);
+    const pending = oauthPendingStates.get(state);
     oauthPendingStates.delete(state);
-    if (!code || !expiresAt || expiresAt < Date.now()) {
+    if (!code || !pending || pending.expiresAt < Date.now() || pending.userId !== currentUser(req)) {
       res.status(400).send(`<!doctype html><html lang="fa" dir="rtl"><body><script>
         if (window.opener) {
           window.opener.postMessage({ type: 'NOTION_OAUTH_ERROR', error: 'invalid_state' }, '*');
@@ -1618,6 +1749,7 @@ async function startServer(): Promise<void> {
 
       const sid = crypto.randomBytes(32).toString('hex');
       notionSessions.set(sid, {
+        userId: currentUser(req)!,
         accessToken: tokenJson.access_token,
         mode: 'oauth',
         workspaceName: tokenJson.workspace_name || 'Notion Workspace',
@@ -1645,7 +1777,7 @@ async function startServer(): Promise<void> {
     }
     const { token, useEnvToken } = req.body as { token?: string; useEnvToken?: boolean };
     const cleanToken = useEnvToken
-      ? (process.env.NOTION_INTEGRATION_TOKEN || '').trim()
+      ? ''
       : typeof token === 'string'
         ? token.trim()
         : '';
@@ -1670,6 +1802,7 @@ async function startServer(): Promise<void> {
 
       const sid = getNotionSessionId(req) || crypto.randomBytes(32).toString('hex');
       notionSessions.set(sid, {
+        userId: currentUser(req)!,
         accessToken: cleanToken,
         mode: 'token',
         workspaceName: meJson.bot?.workspace_name || 'فضای کاری Notion',
@@ -2559,7 +2692,7 @@ async function startServer(): Promise<void> {
   // Vite middleware in development, static files in production
   if (process.env.NODE_ENV !== 'production' && !process.argv.includes('--production')) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, fs: { deny: ['.env', '.env.*', '**/data/**', '**/server.ts'] } },
       appType: 'spa',
     });
     app.use(vite.middlewares);

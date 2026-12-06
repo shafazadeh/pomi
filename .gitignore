@@ -6,6 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+/data/accounts.json
+/data/users/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

@@ -35,7 +35,7 @@ const TIMER_DURATIONS: Record<TimerMode, number> = {
 	longBreak: 15 * 60,
 };
 
-export default function App() {
+export default function App({ onLogout }: { onLogout: () => void }) {
 	const todayInfo = useMemo(() => getTodayJalaliInfo(), []);
 	const [activeTab, setActiveTab] = useState<NavTab>('today');
 	const [selectedDate, setSelectedDate] = useState<string>(todayInfo.isoJalali);
@@ -865,7 +865,8 @@ export default function App() {
 					</nav>
 
 					{/* Zone 3: Subtle Save Action (so Hero Timer CTA keeps visual dominance) */}
-					<div className='col-start-2 row-start-1 shrink-0'>
+					<div className='col-start-2 row-start-1 flex items-center gap-2 shrink-0'>
+						<button type='button' onClick={onLogout} className='pomi-btn-secondary min-h-11 px-3 text-xs'>خروج</button>
 						<button
 							type='button'
 							onClick={() => void handleSaveMarkdown(currentRecord)}
