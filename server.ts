@@ -26,7 +26,6 @@ import {
   getJalaliInfoFromIso,
   getJalaliMonthDaysCount,
   getJalaliWeekDays,
-  getTodayJalaliInfo,
   getWeekRangeLabelFa,
   pad2,
   toPersianDigits,
@@ -1245,7 +1244,7 @@ async function startServer(): Promise<void> {
   });
 
   // Export multi-sheet Excel (.xlsx) workbook from saved .md files & budgets
-  app.get('/api/export/excel', (req: Request, res: Response) => {
+  app.get('/api/export/excel', (_req: Request, res: Response) => {
     const store = readStore();
     const savedDays = readAllSavedMarkdownDays();
     const groupById = new Map<string, CategoryGroup>(store.groups.map((g) => [g.id, g]));
@@ -1423,14 +1422,12 @@ async function startServer(): Promise<void> {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(chunks.map((chunk) => [chunk])), EXCEL_BACKUP_SHEET);
     XLSX.utils.book_set_sheet_visibility(wb, EXCEL_BACKUP_SHEET, 1);
 
-    const queryDate = typeof req.query.date === 'string' ? req.query.date.trim() : '';
-    const fileDate = isValidJalaliDate(queryDate) ? queryDate : getTodayJalaliInfo().isoJalali;
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     );
-    res.setHeader('Content-Disposition', `attachment; filename="pomi-backup-${fileDate}.xlsx"`);
+    res.setHeader('Content-Disposition', 'attachment; filename="pomodoro-records.xlsx"');
     res.send(buffer);
   });
 

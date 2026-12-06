@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Moon, Save, Sun, X } from 'lucide-react';
 import { FilesAndNotionView } from './components/FilesAndNotionView.tsx';
-import { OfflineIndicator } from './components/OfflineIndicator.tsx';
 import { PomiBrandIcon } from './components/PomiMascot.tsx';
-import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { TodayFocusView, type TimerMode } from './components/TodayFocusView.tsx';
 import { WeeklyBudgetView } from './components/WeeklyBudgetView.tsx';
 import { WeeklyReportView } from './components/WeeklyReportView.tsx';
@@ -87,11 +85,7 @@ export default function App() {
 		const t = setTimeout(() => setToast(null), 4500);
 		return () => clearTimeout(t);
 	}, [toast]);
-<<<<<<< HEAD
-
-=======
 	console.log('dsfsdf');
->>>>>>> c862afc (fix)
 	// Apply Tailwind dark class on <html>
 	useEffect(() => {
 		const root = document.documentElement;
@@ -200,7 +194,6 @@ export default function App() {
 	}, [dailyRecords, selectedDate]);
 
 	// Persist daily draft edits per date with lightweight debounce
-<<<<<<< HEAD
 	const pendingDailyDrafts = useRef(
 		new Map<string, { record: DailyRecord; timer: ReturnType<typeof setTimeout> }>()
 	);
@@ -239,45 +232,6 @@ export default function App() {
 		dailyDraftRequests.current.set(date, request);
 		return request;
 	}, []);
-=======
-	const pendingDailyDrafts = useRef(new Map<string, { record: DailyRecord; timer: ReturnType<typeof setTimeout> }>());
-	const dailyDraftRequests = useRef(new Map<string, Promise<void>>());
-
-	const flushDailyDraft = useCallback((date: string) => {
-		const previousRequest = dailyDraftRequests.current.get(date);
-		const draft = pendingDailyDrafts.current.get(date);
-		if (!draft) return previousRequest;
-
-		clearTimeout(draft.timer);
-		pendingDailyDrafts.current.delete(date);
-		const request = Promise.resolve(previousRequest).catch(() => undefined).then(async () => {
-			const response = await fetch(`/api/days/${encodeURIComponent(date)}`, {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(draft.record),
-			});
-			if (!response.ok) throw new Error(`Could not save daily plan for ${date}`);
-		}).catch((error: unknown) => {
-			if (dailyDraftRequests.current.get(date) === request && !pendingDailyDrafts.current.has(date)) {
-				pendingDailyDrafts.current.set(date, draft);
-			}
-			throw error;
-		}).finally(() => {
-			if (dailyDraftRequests.current.get(date) === request) dailyDraftRequests.current.delete(date);
-		});
-		dailyDraftRequests.current.set(date, request);
-		return request;
-	}, []);
-
-	const handleUpdateDailyRecord = useCallback((updated: DailyRecord) => {
-		setDailyRecords((prev) => ({ ...prev, [updated.date]: updated }));
-		clearTimeout(pendingDailyDrafts.current.get(updated.date)?.timer);
-		const timer = setTimeout(() => {
-			void flushDailyDraft(updated.date)?.catch(() => undefined);
-		}, 350);
-		pendingDailyDrafts.current.set(updated.date, { record: updated, timer });
-	}, [flushDailyDraft]);
->>>>>>> eaf0e2a (fix notion)
 
 	const handleUpdateDailyRecord = useCallback(
 		(updated: DailyRecord) => {
@@ -946,21 +900,18 @@ export default function App() {
 						</span>
 					</div>
 
-					<div className='flex items-center gap-2'>
-						<PWAInstallButton />
-						<button
-							type='button'
-							onClick={() => setIsDark((d) => !d)}
-							className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap'
-						>
-							{isDark ? (
-								<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
-							) : (
-								<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
-							)}
-							<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
-						</button>
-					</div>
+					<button
+						type='button'
+						onClick={() => setIsDark((d) => !d)}
+						className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap'
+					>
+						{isDark ? (
+							<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
+						) : (
+							<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
+						)}
+						<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
+					</button>
 				</div>
 			</div>
 
@@ -1132,7 +1083,6 @@ export default function App() {
 					</>
 				)}
 			</main>
-			<OfflineIndicator />
 		</div>
 	);
 }

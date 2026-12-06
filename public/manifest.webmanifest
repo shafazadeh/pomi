@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "پومی",
+  "short_name": "پومی",
+  "description": "برنامه‌ریز پومودورو و مدیریت تمرکز روزانه",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#ff6347",
+  "background_color": "#fff8f3",
+  "icons": [
+    {
+      "src": "/icons/pomi-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/pomi-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
