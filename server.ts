@@ -678,8 +678,12 @@ async function startServer(): Promise<void> {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const accounts = readAccounts();
     if (req.path.endsWith('/register')) {
-      if (!/^[a-z0-9_]{3,32}$/.test(username) || !/^09\d{9}$/.test(phone) || password.length < 8 || password.length > 128) {
-        res.status(400).json({ error: 'نام کاربری باید ۳ تا ۳۲ حرف انگلیسی، عدد یا زیرخط باشد؛ شماره موبایل و رمز حداقل ۸ کاراکتری را بررسی کنید.' });
+      if (!username || !password) {
+        res.status(400).json({ error: 'نام کاربری و رمز عبور را وارد کنید.' });
+        return;
+      }
+      if (!/^09\d{9}$/.test(phone)) {
+        res.status(400).json({ error: 'شماره موبایل را به صورت ۰۹ و ۱۱ رقم وارد کنید.' });
         return;
       }
       if (accounts.some((item) => item.username === username || item.phone === phone)) {
@@ -696,8 +700,8 @@ async function startServer(): Promise<void> {
       return;
     }
     const account = accounts.find((item) => item.username === username);
-    const hash = crypto.scryptSync(password.slice(0, 128), account?.salt || '00000000000000000000000000000000', 64);
-    if (!account || password.length > 128 || !crypto.timingSafeEqual(hash, Buffer.from(account.passwordHash, 'hex'))) {
+    const hash = crypto.scryptSync(password, account?.salt || '00000000000000000000000000000000', 64);
+    if (!account || !crypto.timingSafeEqual(hash, Buffer.from(account.passwordHash, 'hex'))) {
       res.status(401).json({ error: 'نام کاربری یا رمز عبور نادرست است.' });
       return;
     }

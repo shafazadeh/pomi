@@ -57,8 +57,7 @@ export function AuthGate({ children }: { children: (logout: () => void) => React
         <form onSubmit={submit} className='mt-6 space-y-4'>
           <label className='block text-sm font-medium'>نام کاربری<input dir='ltr' autoComplete='username' required value={username} onChange={(event) => setUsername(event.target.value)} className='mt-2 w-full rounded-xl border border-[var(--pomi-border-strong)] px-3 py-2' /></label>
           {register && <label className='block text-sm font-medium'>شماره موبایل<input dir='ltr' type='tel' autoComplete='tel' required value={phone} onChange={(event) => setPhone(event.target.value)} placeholder='09123456789' className='mt-2 w-full rounded-xl border border-[var(--pomi-border-strong)] px-3 py-2' /></label>}
-          <label className='block text-sm font-medium'>رمز عبور<input dir='ltr' type='password' minLength={8} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} required value={password} onChange={(event) => setPassword(event.target.value)} className='mt-2 w-full rounded-xl border border-[var(--pomi-border-strong)] px-3 py-2' /></label>
-          {register && <p className='text-xs text-[var(--pomi-text-secondary)]'>نام کاربری با حروف انگلیسی، عدد یا زیرخط و رمز عبور با حداقل ۸ کاراکتر انتخاب کنید.</p>}
+          <label className='block text-sm font-medium'>رمز عبور<input dir='ltr' type='password' autoComplete={register ? 'new-password' : 'current-password'} required value={password} onChange={(event) => setPassword(event.target.value)} className='mt-2 w-full rounded-xl border border-[var(--pomi-border-strong)] px-3 py-2' /></label>
           {error && <p role='alert' className='text-sm text-[var(--pomi-error)]'>{error}</p>}
           <button disabled={busy} className='w-full rounded-xl bg-[var(--pomi-primary)] px-4 py-3 font-bold text-white disabled:opacity-60'>{busy ? 'لطفاً صبر کنید...' : register ? 'ساخت حساب' : 'ورود'}</button>
         </form>
