@@ -126,7 +126,7 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
       {/* Top 2-Column: Notion Sync & Excel Backup */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Notion Integration Panel */}
-        <section className="lg:col-span-7 pomi-card p-6 space-y-5">
+        <section className="pomi-card min-w-0 space-y-5 p-3 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--pomi-border)]">
             <div>
               <h2 className="text-base font-bold text-[var(--pomi-text)]">
@@ -223,7 +223,7 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[220px]">
+                  <div className="relative w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1">
                     <KeyRound className="w-4 h-4 text-[var(--pomi-text-muted)] absolute right-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="password"
@@ -529,7 +529,7 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
         </section>
 
         {/* Excel Backup & Import Card */}
-        <section className="lg:col-span-5 pomi-card p-6 space-y-4">
+        <section className="pomi-card min-w-0 space-y-4 p-3 sm:p-6 lg:col-span-5">
           <div className="flex items-center gap-2.5 pb-4 border-b border-[var(--pomi-border)]">
             <FileSpreadsheet className="w-5 h-5 text-[var(--pomi-success)]" />
             <div>
@@ -598,7 +598,7 @@ export const FilesAndNotionView: React.FC<FilesAndNotionViewProps> = ({
           <FileText className="w-4 h-4 text-[var(--pomi-primary)]" />
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label="جدول فایل‌های ذخیره‌شده">
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="border-b border-[var(--pomi-border)] bg-[var(--pomi-bg)]/60 text-xs font-semibold text-[var(--pomi-text-secondary)]">

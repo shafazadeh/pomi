@@ -199,12 +199,12 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Report Mode Bar + Period Controls */}
-      <section className="pomi-card p-5 space-y-4">
+      <section className="pomi-card space-y-4 p-3 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div
             role="tablist"
             aria-label="بازه گزارش"
-            className="flex flex-wrap items-center gap-1 p-1 rounded-[16px] bg-[var(--pomi-surface-muted)] border border-[var(--pomi-border)]"
+            className="grid w-full grid-cols-4 items-center gap-1 rounded-[16px] border border-[var(--pomi-border)] bg-[var(--pomi-surface-muted)] p-1 sm:flex sm:w-auto"
           >
             {(
               [
@@ -220,7 +220,7 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
                 role="tab"
                 aria-selected={reportMode === mode.id}
                 onClick={() => setReportMode(mode.id)}
-                className={`px-4 py-1.5 text-xs font-semibold rounded-[12px] transition-colors whitespace-nowrap ${
+                className={`min-h-11 rounded-[12px] px-1 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 sm:px-4 ${
                   reportMode === mode.id
                     ? 'bg-[var(--pomi-surface)] text-[var(--pomi-text)] shadow-[var(--pomi-shadow-sm)]'
                     : 'text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-text)]'
@@ -521,7 +521,7 @@ export const WeeklyReportView: React.FC<WeeklyReportViewProps> = ({
               )}
             </div>
 
-            <div className="lg:col-span-6 pomi-card overflow-hidden">
+            <div className="pomi-card min-w-0 overflow-hidden lg:col-span-6">
               <div className="p-5 border-b border-[var(--pomi-border)] flex items-center justify-between">
                 <h3 className="text-sm font-bold text-[var(--pomi-text)]">
                   مقایسه بودجه هفته و عملکرد

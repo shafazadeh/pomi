@@ -976,7 +976,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                   </div>
 
                   {/* Day-by-Day Weekly Planning Matrix */}
-                  <div className="overflow-x-auto">
+                  <div className="max-w-full overflow-x-auto" tabIndex={0} role="region" aria-label={`جدول بودجهٔ ${group.name}`}>
                     <table className="w-full text-right border-collapse">
                       <thead>
                         <tr className="border-b border-[var(--pomi-border)] text-xs font-semibold text-[var(--pomi-text-secondary)]">
@@ -1525,7 +1525,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
                         }))
                       }
                       placeholder={`فعالیت جدید زیر «${group.name}»...`}
-                      className="flex-1 min-w-[200px] px-3 py-2 text-xs pomi-input bg-[var(--pomi-surface)]"
+                      className="pomi-input w-full min-w-0 px-3 py-2 text-xs sm:w-auto sm:min-w-[200px] sm:flex-1"
                     />
                     <button
                       type="submit"
@@ -1726,7 +1726,7 @@ export const WeeklyBudgetView: React.FC<WeeklyBudgetViewProps> = ({
             aria-modal="true"
             aria-labelledby="day-schedule-dialog-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[85vh] bg-[var(--pomi-surface)] text-[var(--pomi-text)] border border-[var(--pomi-border)] rounded-[22px] shadow-2xl flex flex-col overflow-hidden pomi-enter"
+            className="w-full max-w-xl max-h-[85dvh] bg-[var(--pomi-surface)] text-[var(--pomi-text)] border border-[var(--pomi-border)] rounded-[22px] shadow-2xl flex flex-col overflow-hidden pomi-enter"
           >
             {/* Dialog Header */}
             <div className="px-6 py-4 border-b border-[var(--pomi-border)] bg-[var(--pomi-bg)]/60 flex items-center justify-between gap-3">

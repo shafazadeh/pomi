@@ -14,6 +14,8 @@ export function InstallAppButton() {
   const [showHelp, setShowHelp] = useState(false);
 
   useEffect(() => {
+    if (!import.meta.env.PROD || !window.isSecureContext) return;
+
     const handlePrompt = (event: Event) => {
       event.preventDefault();
       setPrompt(event as InstallPromptEvent);
@@ -76,7 +78,7 @@ export function InstallAppButton() {
         <p
           id="pomi-install-help"
           role="status"
-          className="pomi-card absolute start-0 z-20 mt-2 w-52 p-3 text-xs leading-relaxed text-[var(--pomi-text)]"
+          className="pomi-card absolute start-0 z-20 mt-2 w-52 p-3 text-xs leading-relaxed text-[var(--pomi-text)] md:start-auto md:end-0"
         >
           {help}
         </p>

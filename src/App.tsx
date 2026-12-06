@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Loader2, Moon, Save, Sun, X } from 'lucide-react';
 import { FilesAndNotionView } from './components/FilesAndNotionView.tsx';
+import { InstallAppButton } from './components/InstallAppButton.tsx';
 import { PomiBrandIcon } from './components/PomiMascot.tsx';
 import { TodayFocusView, type TimerMode } from './components/TodayFocusView.tsx';
 import { WeeklyBudgetView } from './components/WeeklyBudgetView.tsx';
@@ -817,15 +818,15 @@ export default function App() {
 	};
 
 	return (
-		<div className='min-h-screen bg-[var(--pomi-bg)] text-[var(--pomi-text)]'>
+		<div className='min-h-dvh bg-[var(--pomi-bg)] text-[var(--pomi-text)]'>
 			{/* Strict 3-Zone Top Navigation Bar */}
 			<header className='border-b border-[var(--pomi-border)] bg-[var(--pomi-surface)]'>
-				<div className='max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6 sm:gap-8'>
+				<div className='mx-auto grid max-w-7xl grid-cols-[1fr_auto] items-center gap-x-3 px-3 pt-2 sm:px-6 md:flex md:h-16 md:justify-between md:gap-5 md:pt-0'>
 					{/* Zone 1: Brand Title + Pomi Tomato Icon */}
 					<button
 						type='button'
 						onClick={() => setActiveTab('today')}
-						className='inline-flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-[var(--pomi-text)] whitespace-nowrap shrink-0 rounded-[12px] py-1'
+						className='inline-flex min-h-11 justify-self-start items-center gap-2 text-xl font-extrabold tracking-tight text-[var(--pomi-text)] whitespace-nowrap shrink-0 rounded-[12px]'
 					>
 						<PomiBrandIcon className='w-9 h-9' />
 						<span dir='ltr'>Pomi</span>
@@ -833,7 +834,7 @@ export default function App() {
 
 					{/* Zone 2: 4 Clean Single-Line Nav Links */}
 					<nav
-						className='flex items-center gap-5 sm:gap-7 overflow-x-auto'
+						className='col-span-2 row-start-2 grid min-w-0 grid-cols-4 gap-1 md:flex md:gap-5 lg:gap-7'
 						aria-label='ناوبری اصلی'
 					>
 						{(
@@ -851,7 +852,7 @@ export default function App() {
 									type='button'
 									onClick={() => setActiveTab(tab.id)}
 									aria-current={isActive ? 'page' : undefined}
-									className={`py-2 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+									className={`flex min-h-11 items-center justify-center border-b-2 px-0.5 py-1 text-center text-[11px] leading-tight font-medium transition-colors sm:text-sm md:whitespace-nowrap ${
 										isActive
 											? 'border-[var(--pomi-primary)] text-[var(--pomi-primary)] font-semibold'
 											: 'border-transparent text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-text)]'
@@ -864,12 +865,12 @@ export default function App() {
 					</nav>
 
 					{/* Zone 3: Subtle Save Action (so Hero Timer CTA keeps visual dominance) */}
-					<div className='shrink-0'>
+					<div className='col-start-2 row-start-1 shrink-0'>
 						<button
 							type='button'
 							onClick={() => void handleSaveMarkdown(currentRecord)}
 							disabled={savingMarkdown}
-							className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold disabled:opacity-60 whitespace-nowrap shrink-0'
+							className='pomi-btn-secondary inline-flex min-h-11 items-center gap-1.5 px-3 py-2 text-xs font-semibold disabled:opacity-60 whitespace-nowrap md:min-h-9 md:px-3.5'
 							title={`ذخیره در فایل ${selectedDate}.md`}
 						>
 							{savingMarkdown ? (
@@ -887,7 +888,7 @@ export default function App() {
 
 			{/* Workspace Utility Strip */}
 			<div className='border-b border-[var(--pomi-border)] bg-[var(--pomi-bg)]'>
-				<div className='max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--pomi-text-secondary)]'>
+				<div className='mx-auto flex max-w-7xl flex-col items-start gap-2 px-3 py-2.5 text-xs text-[var(--pomi-text-secondary)] sm:px-6 md:flex-row md:items-center md:justify-between'>
 					<div className='flex flex-wrap items-center gap-2'>
 						<span>تقویم شمسی</span>
 						<span aria-hidden='true'>·</span>
@@ -900,18 +901,21 @@ export default function App() {
 						</span>
 					</div>
 
-					<button
-						type='button'
-						onClick={() => setIsDark((d) => !d)}
-						className='pomi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap'
-					>
-						{isDark ? (
-							<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
-						) : (
-							<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
-						)}
-						<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
-					</button>
+					<div className='flex flex-wrap items-center gap-2'>
+						<InstallAppButton />
+						<button
+							type='button'
+							onClick={() => setIsDark((d) => !d)}
+							className='pomi-btn-secondary inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-medium whitespace-nowrap sm:min-h-9'
+						>
+							{isDark ? (
+								<Sun className='w-3.5 h-3.5 text-[var(--pomi-warning)]' />
+							) : (
+								<Moon className='w-3.5 h-3.5 text-[var(--pomi-text-secondary)]' />
+							)}
+							<span>{isDark ? 'حالت روشن' : 'حالت تاریک'}</span>
+						</button>
+					</div>
 				</div>
 			</div>
 
@@ -941,7 +945,7 @@ export default function App() {
 			)}
 
 			{/* Main Content Container */}
-			<main className='max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-7'>
+			<main className='mx-auto min-w-0 max-w-7xl px-3 py-4 sm:px-6 sm:py-7'>
 				{loadingState ? (
 					<div className='pomi-card p-12 text-center text-sm text-[var(--pomi-text-secondary)]'>
 						در حال آماده‌سازی فضای تمرکز شما...

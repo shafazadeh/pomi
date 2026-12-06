@@ -357,19 +357,19 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
 
   return (
     <>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-12">
         {/* =============================================================== */}
         {/* 1. HERO FOCUS TIMER (DOM-first so Mobile puts Timer at top!)     */}
         {/* =============================================================== */}
         <section
           aria-label="تایمر تمرکز پومودورو"
-          className={`lg:col-span-5 lg:sticky lg:top-6 rounded-[24px] border p-5 sm:p-6 flex flex-col items-center shadow-[var(--pomi-shadow-card)] transition-colors duration-300 ${heroBgClass}`}
+          className={`flex min-w-0 flex-col items-center rounded-[24px] border p-3 shadow-[var(--pomi-shadow-card)] transition-colors duration-300 sm:p-6 lg:sticky lg:top-6 lg:col-span-5 ${heroBgClass}`}
         >
           {/* Mode Segmented Switcher */}
           <div
             role="tablist"
             aria-label="حالت تایمر"
-            className="flex items-center gap-1 p-1 rounded-[16px] bg-[var(--pomi-surface-muted)] border border-[var(--pomi-border)] w-full"
+            className="grid w-full grid-cols-3 gap-1 rounded-[16px] border border-[var(--pomi-border)] bg-[var(--pomi-surface-muted)] p-1"
           >
             {(
               [
@@ -386,7 +386,7 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onSelectTimerMode(mode.id)}
-                  className={`flex-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded-[12px] transition-colors whitespace-nowrap ${
+                  className={`min-h-11 rounded-[12px] px-1 py-1.5 text-xs leading-tight font-semibold transition-colors sm:min-h-[38px] sm:px-2 ${
                     active
                       ? 'bg-[var(--pomi-surface)] text-[var(--pomi-text)] shadow-[var(--pomi-shadow-sm)]'
                       : 'text-[var(--pomi-text-secondary)] hover:text-[var(--pomi-text)]'
@@ -465,7 +465,7 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
           )}
 
           {/* Circular Timer */}
-          <div className="relative my-5 w-56 h-56 sm:w-60 sm:h-60 flex items-center justify-center">
+          <div className="relative my-4 flex aspect-square w-52 max-w-full items-center justify-center sm:my-5 sm:w-60">
             <svg className="w-full h-full -rotate-90" viewBox="0 0 240 240" aria-hidden="true">
               <circle
                 cx="120"
@@ -522,7 +522,7 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
                 <button
                   type="submit"
                   disabled={startingQuickFocus}
-                  className="pomi-btn-primary flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-bold disabled:opacity-60"
+                  className="pomi-btn-primary inline-flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 px-2 py-2.5 text-sm font-bold disabled:opacity-60 sm:gap-2 sm:px-5"
                 >
                   {startingQuickFocus ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -548,7 +548,7 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
                 <button
                   type="button"
                   onClick={onToggleTimer}
-                  className={`flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-[14px] text-white text-sm font-bold transition-colors whitespace-nowrap ${
+                  className={`inline-flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-2 rounded-[14px] px-2 py-2.5 text-sm font-bold text-white transition-colors sm:px-5 ${
                     timerMode === 'focus'
                       ? 'bg-[var(--pomi-primary)] hover:bg-[var(--pomi-primary-hover)] active:bg-[var(--pomi-primary-active)]'
                       : 'bg-[var(--pomi-success)] hover:bg-[var(--pomi-success-hover)]'
@@ -652,9 +652,9 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
         {/* =============================================================== */}
         {/* 2. SECONDARY COLUMN: Plan -> Daily Progress -> Week -> Notes    */}
         {/* =============================================================== */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="min-w-0 space-y-4 sm:space-y-6 lg:col-span-7">
           {/* 2A. Today's Plan (برنامه امروز) */}
-          <section className="pomi-card p-5 sm:p-6 space-y-5">
+          <section className="pomi-card space-y-5 p-3 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-[var(--pomi-text)]">
@@ -687,13 +687,13 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
             {activeItems.length > 0 ? (
               <form
                 onSubmit={handleQuickAddSubmit}
-                className="flex flex-wrap items-center gap-2.5 p-3 rounded-[16px] bg-[var(--pomi-bg)] border border-[var(--pomi-border)]"
+                className="flex flex-col gap-2.5 rounded-[16px] border border-[var(--pomi-border)] bg-[var(--pomi-bg)] p-3 sm:flex-row sm:flex-wrap sm:items-center"
               >
                 <select
                   value={selectedItemId}
                   onChange={(e) => setSelectedItemId(e.target.value)}
                   aria-label="انتخاب فعالیت از دسته‌بندی‌ها"
-                  className="min-w-[160px] flex-1 px-3 py-2.5 text-xs font-medium pomi-input bg-[var(--pomi-surface)]"
+                  className="pomi-input w-full min-w-0 px-3 py-2.5 text-xs font-medium sm:w-auto sm:flex-1"
                 >
                   {activeGroups.map((grp) => {
                     const grpItems = activeItems.filter((c) => c.groupId === grp.id);
@@ -716,12 +716,12 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
                   onChange={(e) => setBlockTitleInput(e.target.value)}
                   placeholder="یادداشت کوتاه بلوک (اختیاری)..."
                   aria-label="عنوان جزئی بلوک"
-                  className="min-w-[160px] flex-1 px-3 py-2.5 text-xs pomi-input bg-[var(--pomi-surface)]"
+                  className="pomi-input w-full min-w-0 px-3 py-2.5 text-xs sm:w-auto sm:flex-1"
                 />
 
                 <button
                   type="submit"
-                  className="pomi-btn-primary min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold whitespace-nowrap"
+                  className="pomi-btn-primary inline-flex min-h-11 items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold whitespace-nowrap sm:min-h-10"
                 >
                   <Plus className="w-4 h-4" />
                   <span>افزودن بلوک ۲۵د</span>
@@ -1165,7 +1165,7 @@ export const TodayFocusView: React.FC<TodayFocusViewProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 sm:gap-2">
               {weekDays.map((day) => {
                 const isSelected = day.isoJalali === selectedDate;
                 const isToday = day.isoJalali === todayDate;
